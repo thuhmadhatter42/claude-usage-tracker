@@ -1,5 +1,10 @@
 """E20: sharing. Each install writes one report (`report_version: 3`) into a synced folder and reads
-everyone else's. From those reports this module decides who is one person, how old their numbers
+everyone else's.
+
+File names (0.2.1): the full report is `<user>@<host>-<install id>.r3` (REPORT_SUFFIX). Beside it sits
+`<user>@<host>-<install id>.json`, the same numbers converted to the 0.1.x shape (`legacy_report`),
+because 0.1.x and 0.2.0 installs read every `*.json` in the folder and 0.1.x crashes on a v3 body.
+This module reads both suffixes; when one install has both, the `.r3` speaks for it. From those reports this module decides who is one person, how old their numbers
 are, and who spent what inside a meter's period.
 
 The split is a share of API-rate spend, never a share of the percentage (R-117, R-110): Anthropic
@@ -37,6 +42,8 @@ SPLITTABLE_FROM = (0, 1, 22)         # first version that wrote account ids (R-1
 PROJECTS_PER_DAY = 10
 WEEK_DAYS = 7
 _DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+REPORT_SUFFIX = f".r{REPORT_VERSION}"     # the full report; older readers only glob *.json
+LEGACY_SUFFIX = ".json"                   # the 0.1.x-shaped copy, and every report written before 0.2.1
 _REQUIRED = ("user", "host", "install_id", "tool_version", "generated", "accounts", "live", "days",
              "blocks", "session_share")
 
@@ -58,8 +65,18 @@ def version_tuple(s) -> Tuple[int, ...]:
 # ---------------------------------------------------------------- identity of this install's report
 
 def report_id(cfg: Config) -> Tuple[str, str, str]:
-    """(your name, this Mac's short host name, the file name). One function, so the writer and the
-    feed's `share` block can never disagree about the name."""
+    """(your name, this Mac's short host name, the full report's file name, `.r3`). One function, so
+    the writer and the feed's `share` block can never disagree about the name."""
+    user, host, stem = _stem(cfg)
+    return user, host, stem + REPORT_SUFFIX
+
+
+def legacy_name(cfg: Config) -> str:
+    """The file name of this install's 0.1.x-shaped copy: the name 0.1.21 to 0.2.0 wrote."""
+    return _stem(cfg)[2] + LEGACY_SUFFIX
+
+
+def _stem(cfg: Config) -> Tuple[str, str, str]:
     user = config_user_name(cfg)
     host = socket.gethostname().split(".")[0]
     if not host:
@@ -67,7 +84,7 @@ def report_id(cfg: Config) -> Tuple[str, str, str]:
     for label, v in (("user name", user), ("host name", host)):
         if "/" in v or "\x00" in v or v.startswith("."):
             raise ConfigError(f"The {label} {v!r} cannot be part of a file name")
-    return user, host, f"{user}@{host}-{config_install_id(cfg)}.json"
+    return user, host, f"{user}@{host}-{config_install_id(cfg)}"
 
 
 def _tool_version() -> str:
@@ -168,9 +185,10 @@ def _shareable(uuid: str, block: dict) -> dict:
 
 
 def write_report(directory, report: dict, cfg: Config) -> Tuple[Path, List[str]]:
-    """Write this install's report into the shared folder (temp file + rename, so a sync client
-    never sees half of it) and remove only this install's older names. Another person's file, and a
-    file that will not parse, is never touched. Returns (path, names removed)."""
+    """Write this install's full report (`.r3`) into the shared folder (temp file + rename, so a sync
+    client never sees half of it) and remove only this install's older names, `.r3` or `.json`; the
+    current `.json` name is left for `write_legacy`. Another person's file, and a file that will not
+    parse, is never touched. Returns (path, names removed)."""
     directory = Path(directory)
     user, host, name = report_id(cfg)
     mine = config_install_id(cfg)
@@ -187,8 +205,9 @@ def write_report(directory, report: dict, cfg: Config) -> Tuple[Path, List[str]]
     fsutil.write_private(out, body.encode("utf-8"))
     removed = []
     pre_0121 = f"{user}@{host}.json"                                # the pre-0.1.21 name of this same Mac
-    for p in sorted(directory.glob("*.json")):
-        if p == out or ".sync-conflict" in p.name:
+    keep = {name, legacy_name(cfg)}
+    for p in sorted(directory.iterdir(), key=lambda q: q.name):
+        if not p.name.endswith((LEGACY_SUFFIX, REPORT_SUFFIX)) or p.name in keep or ".sync-conflict" in p.name:
             continue
         try:
             raw = _read_report(p)
@@ -201,6 +220,119 @@ def write_report(directory, report: dict, cfg: Config) -> Tuple[Path, List[str]]
             p.unlink()
             removed.append(p.name)
     return out, removed
+
+
+def write_legacy(directory, report: dict, cfg: Config) -> Path:
+    """Write the 0.1.x-shaped copy of this install's report as `<user>@<host>-<id>.json`, temp file +
+    rename like the full one. Called after `write_report`, so a failure here never costs the full
+    report. Raises ValueError (a report this converter cannot carry) or OSError (the write)."""
+    directory = Path(directory)
+    user, host, _ = report_id(cfg)
+    if (report.get("user"), report.get("host"), report.get("install_id")) != (user, host, config_install_id(cfg)):
+        raise ValueError("refusing to write a report that is not this install's own")
+    if not directory.is_dir():
+        raise ConfigError(f"Shared folder {directory} is missing; pass --reports to create it")
+    body = json.dumps(legacy_report(report), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+    out = directory / legacy_name(cfg)
+    fsutil.write_private(out, body.encode("utf-8"))
+    return out
+
+
+# ---------------------------------------------------------------- the 0.1.x-shaped copy
+
+_LEGACY_METER = {"session": "five_hour", "weekly": "seven_day"}
+
+
+def _legacy_meter_name(mid: str) -> str:
+    """'session' -> 'five_hour', 'weekly' -> 'seven_day', 'weekly:opus' -> 'seven_day_opus': the names
+    0.1.x's meters() gave the same limits, so its labels and its 5-hour/7-day split periods line up."""
+    if mid in _LEGACY_METER:
+        return _LEGACY_METER[mid]
+    if mid.startswith("weekly:"):
+        return "seven_day_" + mid[len("weekly:"):]
+    return mid.replace(":", "_")
+
+
+def _local(ts: Optional[str]) -> Optional[str]:
+    """Any v3 instant as this Mac's local time with its offset, to the second: the one shape 0.1.x
+    wrote and parses with plain `datetime.fromisoformat` on every Python it runs on."""
+    return None if ts is None else parse_iso(ts).astimezone().isoformat(timespec="seconds")
+
+
+def legacy_report(report: dict) -> dict:
+    """A v3 report converted to the shape 0.1.22 to 0.1.39 wrote and read: accounts are labels (the
+    account email), `account_ids` maps label -> uuid, days/blocks carry `cost`, live meters are keyed by
+    label with 0.1.x meter names. Totals are the v3 totals unchanged. Carries no `report_version`, so
+    0.2.x readers take it down their pre-v3 path. ValueError when the input is not a valid v3 report or
+    the result would not read back."""
+    _validate_v3(report)
+    user = report["user"]
+    labels: Dict[str, str] = {a["uuid"]: a["email"] for a in report["accounts"]}
+
+    def label(u: str) -> str:
+        if u in labels:
+            return labels[u]
+        b = report["live"].get(u) or {}
+        return b.get("email") or f"{user} #{b.get('number', '?')}"
+
+    days = {}
+    for day, d in sorted(report["days"].items()):
+        accts: Dict[str, dict] = {}
+        for u, x in sorted(d["accounts"].items()):
+            o = accts.setdefault(label(u), {"tokens": 0, "cost": 0.0})
+            o["tokens"] += x["tokens"]
+            o["cost"] = round(o["cost"] + x["usd"], 2)
+        models = {m: {**{c: x.get(c, 0) for c in COLS}, "tokens": x.get("tokens", sum(x.get(c, 0) for c in COLS)),
+                      "calls": x.get("calls", 0), "cost": x.get("usd", 0)}
+                  for m, x in sorted(d["models"].items())}
+        days[day] = {**{c: d[c] for c in COLS}, "calls": d["calls"], "cost": d["usd"], "unpriced": d["unpriced"],
+                     "models": models, "accounts": accts,
+                     "projects": {n: {"tokens": x["tokens"], "cost": x["usd"]} for n, x in d["projects"].items()}}
+
+    blocks: Dict[str, list] = {}
+    for u, bl in sorted(report["blocks"].items()):
+        rows_ = [{"start": _local(b["start"]), "end": _local(b["end"]), "tokens": b.get("tokens", 0),
+                  "calls": b.get("calls", 0), "cost": b["usd"]} for b in bl]
+        lab = label(u)
+        blocks[lab] = sorted(blocks.get(lab, []) + rows_, key=lambda b: parse_iso(b["start"]))[-BLOCKS_KEPT:]
+
+    live = {}
+    for u, b in sorted(report["live"].items()):
+        ms = [{"name": _legacy_meter_name(m["id"]), "pct": float(m["pct"]), "resets_at": _local(m.get("resets_at")),
+               "forecast": None} for m in b["meters"]]
+        reads = [parse_iso(m["read_at"]) for m in b["meters"]]
+        err = b.get("error")
+        lab = label(u)
+        live[lab] = {"fetched": timeutil.iso(max(reads)) if reads else None, "stale": bool(err and ms),
+                     "error": err["text"] if err else None, "warning": b.get("warning"),
+                     "account": {"id": u, "email": lab}, "meters": ms}
+
+    out = {"user": user, "host": report["host"], "install_id": report["install_id"],
+           "tool_version": report["tool_version"], "generated": _local(report["generated"]),
+           "accounts": sorted({label(a["uuid"]) for a in report["accounts"]}),
+           "account_ids": {label(a["uuid"]): a["uuid"] for a in report["accounts"]},
+           "live": live, "days": days, "blocks": blocks}
+    _check_legacy(out)
+    return out
+
+
+def _check_legacy(out: dict) -> None:
+    """What 0.1.x's dashboard and menu bar index without a guard, checked before the file is written,
+    and the copy must read back through this module's own pre-v3 path."""
+    if "report_version" in out:
+        raise _Bad("legacy copy must not carry report_version")
+    if not all(isinstance(a, str) for a in out["accounts"]):
+        raise _Bad("legacy copy: accounts must be labels")
+    for lab, lv in out["live"].items():
+        if not (isinstance(lab, str) and isinstance(lv, dict) and isinstance(lv.get("meters"), list)):
+            raise _Bad("legacy copy: live must be label -> {meters: [...]}")
+        for m in lv["meters"]:
+            if not (isinstance(m.get("name"), str) and _is_real(m.get("pct"))):
+                raise _Bad("legacy copy: a meter needs a name and a pct")
+    for day, d in out["days"].items():
+        if not _is_num(d.get("cost")):
+            raise _Bad(f"legacy copy: {day} cost must be a number")
+    _parse_report("legacy copy", json.loads(json.dumps(out)))
 
 
 def should_rewrite(last_written: Optional[datetime], changed: bool, now: datetime) -> bool:
@@ -561,12 +693,15 @@ def load_reports(directory, own_install: Optional[str]) -> Tuple[List[Report], L
     file skipped. Half-synced `.tmp` files, `.sync-conflict` copies,
     unreadable files, other versions and bad shapes are skipped with the file named (R-115, R-129).
     Two files for one install (a rename, a reinstall) keep the newer `generated` instant, compared
-    as instants (R-116); the older is ignored, never deleted: it is theirs."""
+    as instants (R-116); the older is ignored, never deleted: it is theirs. A full v3 report always
+    beats a pre-v3 body for the same install, whatever their instants: that is the `.r3` + `.json`
+    pair a 0.2.1 install writes, one person counted once, and it is not worth a note."""
     directory = Path(directory)
     if not directory.is_dir():
         raise ConfigError(f"Shared folder {directory} is missing; pass --reports to create it")
     notes: List[str] = []
     best: Dict[str, Report] = {}
+    full: Dict[str, bool] = {}
     for p in sorted(directory.iterdir(), key=lambda q: q.name):
         name = p.name
         if name.endswith(".tmp"):
@@ -575,7 +710,7 @@ def load_reports(directory, own_install: Optional[str]) -> Tuple[List[Report], L
         if ".sync-conflict" in name:
             notes.append(f"skipped {name}: sync-conflict copy")
             continue
-        if not name.endswith(".json"):
+        if not name.endswith((LEGACY_SUFFIX, REPORT_SUFFIX)):
             continue
         try:
             raw = _read_report(p)
@@ -590,8 +725,12 @@ def load_reports(directory, own_install: Optional[str]) -> Tuple[List[Report], L
         if rep.install_id == own_install:
             continue
         prev = best.get(rep.key)
+        is_full = "report_version" in raw
         if prev is None:
-            best[rep.key] = rep
+            best[rep.key], full[rep.key] = rep, is_full
+        elif is_full != full[rep.key]:
+            if is_full:
+                best[rep.key], full[rep.key] = rep, is_full
         elif rep.generated > prev.generated:
             notes.append(f"ignoring {prev.name}: {rep.name} is newer for the same install")
             best[rep.key] = rep

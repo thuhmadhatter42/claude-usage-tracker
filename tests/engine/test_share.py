@@ -104,7 +104,8 @@ class ReportIdTests(FolderCase):
         user, host, name = share.report_id(cfg)
         self.assertEqual(user, "Sam")
         self.assertEqual(host, socket.gethostname().split(".")[0])
-        self.assertEqual(name, f"Sam@{host}-a1b2.json")
+        self.assertEqual(name, f"Sam@{host}-a1b2.r3")
+        self.assertEqual(share.legacy_name(cfg), f"Sam@{host}-a1b2.json")
 
     def test_no_user_set_uses_the_installers_default(self):
         """No name set and no $USER (the app runs the engine with HOME and LANG only): the report still has
@@ -120,7 +121,7 @@ class ReportIdTests(FolderCase):
                 os.environ["USER"] = old
         pw = pwd.getpwuid(os.getuid())
         self.assertEqual(user, (pw.pw_gecos.split() or [pw.pw_name])[0])
-        self.assertTrue(name.startswith(user + "@") and name.endswith("-a1b2.json"))
+        self.assertTrue(name.startswith(user + "@") and name.endswith("-a1b2.r3"))
 
     def test_user_with_slash_refused(self):
         with self.assertRaises(ConfigError):

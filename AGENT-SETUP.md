@@ -68,7 +68,7 @@ jusage live                   # one line per account: 5-hour and 7-day meters
 - The menu bar shows my meters. Click it. Bright fill is used, dark fill is the forecast at the reset,
   the white line is where being on pace would put me, and grey means the reading is 15 minutes old or
   older.
-- If sharing: `<shared folder>/claude-usage/reports/` now holds a `<name>@<mac>-<id>.json`, and
+- If sharing: `<shared folder>/claude-usage/reports/` now holds `<name>@<mac>-<id>.r3` (and a `.json` copy for older jusage installs), and
   `~/.claude-usage/dashboard.html` on this Mac (built by `jusage dashboard` or the app) opens in a
   browser and shows me.
 - If `live` reports a login problem for an account, read me the line. The login-error text:

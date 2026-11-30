@@ -248,11 +248,14 @@ class EndToEnd(unittest.TestCase):
         reports = self.h.home / "shared"
         r = self.engine("share", "--reports", str(reports), "--user", "Sam")
         self.assertEqual(r.returncode, 0, r.stderr)
-        files = sorted(reports.glob("Sam@*.json"))
+        files = sorted(reports.glob("Sam@*.r3"))
         self.assertEqual(len(files), 1, list(reports.iterdir()))
         rep = json.loads(files[0].read_text())
         self.assertEqual((rep["accounts"], rep["live"], rep["blocks"], rep["session_share"]), ([], {}, {}, {}))
         self.assertEqual(rep["report_version"], 3)
+        copy = json.loads(files[0].with_suffix(".json").read_text())       # 0.2.1: the copy older installs read
+        self.assertEqual((copy["accounts"], copy["live"], copy["blocks"]), ([], {}, {}))
+        self.assertNotIn("report_version", copy)
 
     # ------------------------------------------------------------------ RULING 35
 
@@ -264,8 +267,11 @@ class EndToEnd(unittest.TestCase):
         with support.FakeUsageServer([(200, {}, reply(37, 52))]) as srv:
             r = self.engine("share", "--reports", str(reports), "--user", "Sam", url=srv.url)
             self.assertEqual(r.returncode, 0, r.stderr)
-        text = next(reports.glob("Sam@*.json")).read_text()
+        text = next(reports.glob("Sam@*.r3")).read_text()
         self.assertNotIn(str(self.h.home), text)                         # review-security 2: no home paths
+        copy = next(reports.glob("Sam@*.json")).read_text()
+        self.assertNotIn(str(self.h.home), copy)
+        self.assertEqual(list(json.loads(copy)["live"]), ["sam@example.com"])
         rep = json.loads(text)
         self.assertEqual(list(rep["live"]), ["u-1"])
         self.assertEqual((rep["live"]["u-1"]["key"], rep["live"]["u-1"]["folders"]), ("acct:u-1", []))

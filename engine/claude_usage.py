@@ -105,6 +105,7 @@ class Run:
     cfg: object = None
     keys: List[str] = field(default_factory=list)
     _conn: Optional[sqlite3.Connection] = None
+    share_warning: Optional[str] = None       # the 0.1.x-shaped copy was not written (the full report was)
 
     def prepare(self, edit: Optional[Callable] = None) -> None:
         """Config edit (install id once, RULING 12; folders, numbers, identities, spellings; plus the
@@ -304,9 +305,21 @@ class Run:
             report = sh.build_report(self.conn(), self.cfg, live, self.pricing(),
                                      projects=self.cfg.share_projects, session_share=shares, now=self.now)
             sh.write_report(rd, report, self.cfg)
+            self.write_legacy_copy(sh, rd, report)
             last = datetime.fromtimestamp(mine.stat().st_mtime).astimezone() if mine.exists() else self.now
         reports, notes = sh.load_reports(rd, self.cfg.install_id)
         return reports, list(notes), last, bool(due)
+
+    def write_legacy_copy(self, sh, rd: Path, report: dict) -> None:
+        """The `.json` copy older installs read. Runs after the full report is safely written; any
+        failure (converter or write) is logged to engine.log and kept in `share_warning` for the
+        feed's share.error, never raised: older installs miss one refresh, nothing else does."""
+        try:
+            sh.write_legacy(rd, report, self.cfg)
+        except Exception as e:
+            houselog.log("error", "share: copy for older jusage installs not written",
+                         error=f"{type(e).__name__}: {e}", trace=traceback.format_exc())
+            self.share_warning = f"Copy for older jusage installs not written: {type(e).__name__}: {e}"
 
     def people(self, reports) -> List[dict]:
         sh = _module("ju.share")
@@ -397,6 +410,7 @@ def cmd_menu_json(run: Run) -> int:
             reports, notes, written, rewritten = run.share(refresh, write=None,
                                                            changed=bool(refresh.fetched) or stats.new > 0)
             share["written_at"] = feed._iso(written)
+            share["error"] = run.share_warning
             people = run.people(reports)
             if rewritten:
                 run.write_dashboard()
@@ -474,6 +488,8 @@ def _share_and_report(run: Run, refresh) -> None:
           + ("" if run.cfg.share_projects else "  (project names not shared; `--projects` includes them)"))
     for n in notes:
         print(n)
+    if run.share_warning:
+        print(f"jusage: {run.share_warning} (details in {houselog.log_path()})", file=sys.stderr)
 
 
 def cmd_share(run: Run) -> int:

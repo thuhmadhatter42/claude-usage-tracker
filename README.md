@@ -44,8 +44,10 @@ forecast in words.
 - Reads each account no more often than every 60 seconds by default (15 s to 10 min,
   `jusage config read-every <seconds>` or the app's settings). A rate limit (`Retry-After`) or
   backoff always wins over that cadence.
-- `share` writes `<you>@<host>-<id>.json` into a folder you sync with the others. `<id>` is four
-  random characters made once per install. `dashboard` builds one HTML page from every file there.
+- `share` writes `<you>@<host>-<id>.r3` into a folder you sync with the others. `<id>` is four
+  random characters made once per install. Beside it goes `<you>@<host>-<id>.json`, the same numbers
+  in the shape jusage 0.1.x and 0.2.0 read (they read every `*.json` and cannot read the `.r3`).
+  `dashboard` builds one HTML page from every file there; an install's `.r3` wins over its `.json`.
   What the file holds is listed under **Security and privacy**.
 
 ## Install
@@ -213,7 +215,7 @@ Read this before pointing it at your own login.
   and the release download, which carry no login.
 - **What stays on this Mac.** `~/.claude-usage/` (the SQLite DB, `config.json`, `live.json`, logs,
   status-line captures) is created `0700` and every file in it `0600`. No token is ever written there.
-- **What `share` sends to the synced folder.** `<you>@<host>-<id>.json`: your chosen name, this Mac's
+- **What `share` sends to the synced folder.** `<you>@<host>-<id>.r3` and its `.json` copy (the same data): your chosen name, this Mac's
   short hostname, the install id and tool version, your account labels, which are **the email
   address and account id of each claude.ai account you are logged into**, 90 days of per-day totals
   (tokens, calls, API-equivalent cost) by model and account, the last 50 five-hour windows per

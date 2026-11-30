@@ -339,8 +339,8 @@ class Exits(Base):
 
 
 class ShareAndDashboard(Base):
-    def fake_share(self, rewrite=True):
-        calls = {"build": [], "write": [], "load": []}
+    def fake_share(self, rewrite=True, legacy_fails=False):
+        calls = {"build": [], "write": [], "load": [], "legacy": []}
 
         def build_report(conn, cfg, live, pricing, projects, *, session_share=None, now=None):
             self.assertIsInstance(session_share, dict)
@@ -350,14 +350,21 @@ class ShareAndDashboard(Base):
 
         def write_report(d, report, cfg):
             calls["write"].append(Path(d))
-            (Path(d) / f"{cfg.user}@mac-{cfg.install_id}.json").write_text(json.dumps(report))
+            (Path(d) / f"{cfg.user}@mac-{cfg.install_id}.r3").write_text(json.dumps(report))
+
+        def write_legacy(d, report, cfg):
+            calls["legacy"].append(Path(d))
+            if legacy_fails:
+                raise ValueError("converter broke")
+            (Path(d) / f"{cfg.user}@mac-{cfg.install_id}.json").write_text(json.dumps({"user": cfg.user}))
 
         def load_reports(d, own):
             calls["load"].append(own)
             return [{"user": "Sam"}], ["skipped Kim@mac-e5f6.json: report_version 1"]
 
-        self.stand_in("ju.share", report_id=lambda cfg: (cfg.user, "mac", f"{cfg.user}@mac-{cfg.install_id}.json"),
-                      build_report=build_report, write_report=write_report, load_reports=load_reports,
+        self.stand_in("ju.share", report_id=lambda cfg: (cfg.user, "mac", f"{cfg.user}@mac-{cfg.install_id}.r3"),
+                      build_report=build_report, write_report=write_report, write_legacy=write_legacy,
+                      load_reports=load_reports,
                       should_rewrite=lambda last, changed, now: rewrite, people=lambda reports, now: [],
                       meter_split=lambda meter, uuid, windows, reports, now, *, me: None)
         return calls
@@ -425,6 +432,29 @@ class ShareAndDashboard(Base):
         self.assertIsNotNone(feed["share"]["written_at"])
         self.assertIsNone(feed["share"]["error"])
         self.assertIn("skipped Kim@mac-e5f6.json: report_version 1", feed["notes"])
+
+    def test_legacy_copy_failure_is_logged_and_shown_never_raised(self):
+        """0.2.1: the full report is written first; a converter/write failure of the .json copy for
+        older installs is engine.log + share.error, the feed still ships, and the next write retries."""
+        reports = self.h.home / "shared"
+        reports.mkdir()
+        s, p = self.fake_share(rewrite=True, legacy_fails=True), self.fake_page()
+        self.main("set-user", "Sam")
+        rc, _, err = self.main("share", "--reports", str(reports))
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Copy for older jusage installs not written: ValueError: converter broke", err)
+        rc, out, err = self.main("menu-json")
+        self.assertEqual(rc, 0, err)
+        feed = json.loads(out)
+        self.assertEqual(feed["share"]["error"], "Copy for older jusage installs not written: ValueError: converter broke")
+        self.assertIsNotNone(feed["share"]["written_at"])
+        self.assertEqual(len(s["write"]), 2)
+        self.assertEqual(len(s["legacy"]), 2)
+        self.assertTrue(any(q.name.endswith(".r3") for q in reports.iterdir()))
+        self.assertFalse(any(q.name.endswith(".json") for q in reports.iterdir()))
+        log = (self.h.state / "logs" / "engine.log").read_text()
+        self.assertIn("share: copy for older jusage installs not written", log)
+        self.assertIn("converter broke", log)
 
     def test_menu_json_rewrite_rebuilds_dashboard(self):
         reports = self.h.home / "shared"
