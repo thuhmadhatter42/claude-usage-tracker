@@ -867,45 +867,62 @@ class Split:
                           for p in self.parts]}
 
 
-def _spend_in(blocks: Iterable[dict], start: datetime, end: datetime) -> float:
+@dataclass(frozen=True)
+class ReporterSpend:
+    user: str
+    install_id: str
+    host: str
+    covered_until: datetime
+    usd: float
+
+
+def spend_in(blocks: Iterable[dict], start: datetime, end: datetime) -> float:
     cost = 0.0
     for b in blocks:
         b0, b1 = parse_iso(b["start"]), parse_iso(b["end"])
-        # a window the period cuts counts by the fraction inside it; the divisor is the window as far
-        # as it has run, so an open window (its cost is what it spent so far) is not discounted twice
+        measured = parse_iso(b["measured_to"]) if "measured_to" in b else end
         overlap = (min(end, b1) - max(start, b0)).total_seconds()
-        span = (min(end, b1) - b0).total_seconds()
+        span = (min(measured, b1) - b0).total_seconds()
         if overlap > 0 and span > 0:
             cost += b["usd"] * overlap / span
     return cost
 
 
-def meter_split(meter, account_uuid: str, own_windows: Sequence[dict], reports: Sequence[Report],
-                now: datetime, *, me: Tuple[str, str]) -> Optional[Split]:
-    """Who spent what inside this meter's current period (reset back `period_s`, up to now or the
-    reset, whichever is first). `own_windows` are this install's windows for the account in the
-    report's block shape; `reports` are everyone else's (E20 `load_reports`); `me` is
-    (user, install_id). A person on two Macs is one part. None when the meter has no reset time or
-    nobody spent anything and nobody is missing."""
+def period_of(meter, now: datetime) -> Optional[Tuple[datetime, datetime]]:
     timeutil.iso(now)
     if meter.resets_at is None:
         return None
-    start = meter.resets_at - timedelta(seconds=meter.period_s)
-    end = min(now, meter.resets_at)
+    return meter.resets_at - timedelta(seconds=meter.period_s), min(now, meter.resets_at)
+
+
+def period_spend(meter, account_uuid: str, own_windows: Sequence[dict], reports: Sequence[Report],
+                 now: datetime, *, me: Tuple[str, str]) -> List[ReporterSpend]:
+    period = period_of(meter, now)
+    if period is None:
+        return []
+    start, end = period
+    own_user, own_install = me
+    out = [ReporterSpend(own_user, own_install, socket.gethostname().split(".")[0], now,
+                         spend_in(own_windows, start, end))]
+    for r in sorted(reports, key=lambda r: (-r.generated.timestamp(), r.name)):
+        if r.legacy or account_uuid not in r.blocks:
+            continue
+        out.append(ReporterSpend(r.user, r.key, r.host, r.generated, spend_in(r.blocks[account_uuid], start, end)))
+    return out
+
+
+def meter_split(meter, account_uuid: str, own_windows: Sequence[dict], reports: Sequence[Report],
+                now: datetime, *, me: Tuple[str, str]) -> Optional[Split]:
+    period = period_of(meter, now)
+    if period is None:
+        return None
+    start = period[0]
     spend: Dict[str, float] = {}
     install: Dict[str, str] = {}
-    own_user, own_install = me
-    spend[own_user] = _spend_in(own_windows, start, end)
-    install[own_user] = own_install
-    missing = set()
-    for r in sorted(reports, key=lambda r: (-r.generated.timestamp(), r.name)):
-        if r.legacy:
-            missing.add(r.user)
-            continue
-        if account_uuid not in r.blocks:
-            continue
-        spend[r.user] = spend.get(r.user, 0.0) + _spend_in(r.blocks[account_uuid], start, end)
-        install.setdefault(r.user, r.key)
+    for r in period_spend(meter, account_uuid, own_windows, reports, now, me=me):
+        spend[r.user] = spend.get(r.user, 0.0) + r.usd
+        install.setdefault(r.user, r.install_id)
+    missing = {r.user for r in reports if r.legacy}
     spend = {u: c for u, c in spend.items() if c > 0}
     total = sum(spend.values())
     parts = [Part(u, install[u], round(c, 2), round(c / total, 4)) for u, c in spend.items()]

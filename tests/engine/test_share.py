@@ -742,5 +742,68 @@ class SplitTests(FolderCase):
         json.dumps(f)
 
 
+class PeriodSpendTests(FolderCase):
+    RESET = SplitTests.RESET
+    meter = SplitTests.meter
+    reports = SplitTests.reports
+
+    def spend(self, meter, own, reports, now=NOW):
+        return share.period_spend(meter, UUID_A, own, reports, now, me=("Sam", "a1b2"))
+
+    def test_one_row_per_reporter_own_first_with_its_host_and_coverage(self):
+        own = [block(datetime(2026, 11, 26, 16, 0, tzinfo=UTC), usd=30.0)]
+        reports = self.reports(**{"Lee@lee-mac-c3d4.json": peer(
+            generated=NOW - timedelta(minutes=20),
+            blocks={UUID_A: [block(datetime(2026, 11, 26, 13, 0, tzinfo=UTC), usd=50.0)]})})
+        rows = self.spend(self.meter(), own, reports)
+        self.assertEqual([(r.user, r.install_id) for r in rows], [("Sam", "a1b2"), ("Lee", "c3d4")])
+        self.assertEqual(rows[0].host, socket.gethostname().split(".")[0])
+        self.assertEqual(rows[0].covered_until, NOW)
+        self.assertEqual((rows[1].host, rows[1].covered_until), ("lee-mac", NOW - timedelta(minutes=20)))
+        self.assertEqual((rows[0].usd, rows[1].usd), (30.0, 30.0))
+
+    def test_legacy_and_other_account_reports_are_not_reporters(self):
+        reports = self.reports(**{
+            "Lee@m-c3d4.json": peer(uuids=(UUID_B,)),
+            "Old@m.json": legacy()})
+        self.assertEqual([r.user for r in self.spend(self.meter(), [], reports)], ["Sam"])
+
+    def test_no_reset_time_no_rows(self):
+        self.assertEqual(self.spend(Meter("session", "Session", 50.0, None, 18000), [], []), [])
+
+    def test_a_row_per_report_even_for_one_person(self):
+        reports = self.reports(**{
+            "Lee@m1-c3d4.json": peer(install="c3d4", host="m1"),
+            "Lee@m2-e5f6.json": peer(install="e5f6", host="m2", generated=NOW - timedelta(minutes=1))})
+        self.assertEqual([(r.user, r.install_id) for r in self.spend(self.meter(), [], reports)],
+                         [("Sam", "a1b2"), ("Lee", "c3d4"), ("Lee", "e5f6")])
+
+
+class SpendInTests(unittest.TestCase):
+    START = datetime(2026, 11, 26, 15, 0, tzinfo=UTC)
+    END = datetime(2026, 11, 26, 18, 0, tzinfo=UTC)
+
+    def test_without_measured_to_the_window_is_divided_by_the_time_it_has_run(self):
+        w = [block(datetime(2026, 11, 26, 14, 0, tzinfo=UTC), usd=40.0)]
+        self.assertEqual(share.spend_in(w, self.START, self.END), 30.0)
+
+    def test_measured_to_makes_the_window_its_full_length(self):
+        w = [dict(block(datetime(2026, 11, 26, 14, 0, tzinfo=UTC), hours=4, usd=40.0),
+                  measured_to=iso(datetime(2026, 11, 26, 18, 0, tzinfo=UTC)))]
+        self.assertEqual(share.spend_in(w, self.START, self.END), 30.0)
+        w2 = [dict(block(datetime(2026, 11, 26, 13, 0, tzinfo=UTC), hours=4, usd=40.0),
+                   measured_to=iso(datetime(2026, 11, 26, 17, 0, tzinfo=UTC)))]
+        self.assertEqual(share.spend_in(w2, self.START, self.END), 20.0)
+
+    def test_a_window_that_ended_before_the_period_counts_nothing(self):
+        w = [dict(block(datetime(2026, 11, 26, 8, 0, tzinfo=UTC), usd=9.0), measured_to=iso(self.END))]
+        self.assertEqual(share.spend_in(w, self.START, self.END), 0.0)
+
+    def test_measured_to_cuts_the_divisor_when_the_window_is_longer_than_what_was_measured(self):
+        w = [dict(block(datetime(2026, 11, 26, 14, 0, tzinfo=UTC), hours=10, usd=40.0),
+                  measured_to=iso(datetime(2026, 11, 26, 18, 0, tzinfo=UTC)))]
+        self.assertEqual(share.spend_in(w, self.START, self.END), 30.0)
+
+
 if __name__ == "__main__":
     unittest.main()
