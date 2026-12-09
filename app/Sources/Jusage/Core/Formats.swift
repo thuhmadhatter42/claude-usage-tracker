@@ -68,6 +68,12 @@ enum Fmt {
         return "\(weekdays[(c.weekday ?? 1) - 1]) \(time)"
     }
 
+    static func agentShare(points: Double, label: String) -> String? {
+        if points >= 1 { return "~\(TitleModel.whole(points))% \(label)" }
+        if points > 0 { return "<1% \(label)" }
+        return nil
+    }
+
     static let resetDueText = "Reset due, waiting for a fresh reading"
 
     /// The reset countdown for a meter; once the reset has passed, the R-42 wording, never "0h 00m".

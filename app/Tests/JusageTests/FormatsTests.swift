@@ -50,4 +50,12 @@ final class FormatsTests: XCTestCase {
         XCTAssertEqual(Fmt.age(23 * 60), "23 min ago")
         XCTAssertEqual(Fmt.age(7500), "2h 05m ago")
     }
+
+    func testAgentShareWording() {
+        XCTAssertEqual(Fmt.agentShare(points: 12.3, label: "My agents"), "~12% My agents")
+        XCTAssertEqual(Fmt.agentShare(points: 1, label: "My agents"), "~1% My agents")
+        XCTAssertEqual(Fmt.agentShare(points: 0.99, label: "My agents"), "<1% My agents")
+        XCTAssertEqual(Fmt.agentShare(points: 0.01, label: "My agents"), "<1% My agents")
+        XCTAssertNil(Fmt.agentShare(points: 0, label: "My agents"))
+    }
 }

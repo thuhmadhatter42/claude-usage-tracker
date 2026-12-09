@@ -6,7 +6,7 @@ import SwiftUI
 enum SettingsRow: String, CaseIterable {
     case theme, accent, people, accounts
     case showMeters, showLabels, showMenuBarLabels, showWarnRunsOut, showWindows
-    case showToday, showModels, showProjects, showPeople
+    case showToday, showModels, showProjects, showPeople, showAgents
     case statusLineBackup, checkEvery, menuBarShows, colourByWorstMeter, openAtLogin, footer, quit
 
     static let footerText = "Settings live on this Mac only."
@@ -226,6 +226,10 @@ struct SettingsView: View {
             Toggle("Busiest projects", isOn: section(.projects))
         case .showPeople:
             Toggle("Other people", isOn: section(.people))
+        case .showAgents:
+            if let sources = feed?.agents.sources, !sources.isEmpty {
+                Toggle("Agent usage", isOn: section(.agents))
+            }
         case .statusLineBackup:
             if let accounts = feed?.accounts, !accounts.isEmpty {
                 caption(SettingsRow.statusLineText)

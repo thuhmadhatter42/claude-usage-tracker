@@ -149,7 +149,7 @@ final class FoldsTests: XCTestCase {
         XCTAssertTrue(DetailModel.windows(feed: f, settings: s, time: t).isEmpty)
         XCTAssertEqual(SplitModel.rows(feed: f, settings: s), SplitModel.rows(feed: f, settings: AppSettings()),
                        "the split rows do not follow the meters toggle")
-        XCTAssertEqual(Section.allCases, [.meters, .windows, .today, .people, .models, .projects])
+        XCTAssertEqual(Section.allCases, [.meters, .windows, .today, .people, .models, .projects, .agents])
     }
 
     func testFoldStateIsOpenFolds() {

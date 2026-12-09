@@ -84,14 +84,14 @@ final class BringUpRefusalTests: XCTestCase {
     func testFeedSchemaMismatchRefusesAndLogsOnce() throws {
         let model = AppModel(now: Fixture.now)
         let log = RecordingLog()
-        let good = try Fixture.data("tests/fixtures/feed-v2.json")
+        let good = try Fixture.data("tests/fixtures/feed-v3.json")
         model.apply(.ok(good), now: Fixture.now)
         XCTAssertTrue(HostFailure.ranOK(.ok(good), model: model, log: log))
         let bad = RunResult.ok(try Fixture.bytes { $0["schema"] = 1 })
         model.apply(bad, now: Fixture.now)
         XCTAssertFalse(HostFailure.ranOK(bad, model: model, log: log))
-        XCTAssertEqual(model.runError, "Engine sent feed schema 1; this app reads 2")
+        XCTAssertEqual(model.runError, "Engine sent feed schema 1; this app reads 3")
         XCTAssertNotNil(model.feed, "the last good feed stays")
-        XCTAssertEqual(log.errors, ["[engine] run failed: Engine sent feed schema 1; this app reads 2"])
+        XCTAssertEqual(log.errors, ["[engine] run failed: Engine sent feed schema 1; this app reads 3"])
     }
 }

@@ -22,6 +22,8 @@ struct MeterRowModel: Equatable, Identifiable {
     let countdown: String
     /// "Runs out Sat 09:06", amber, own meters only (R-73).
     let runsOut: String?
+    let agent: String?
+    let agentGrey: Bool
     let hover: String
     let voiceOver: String
     /// A red % glows (house kit glow, R-160).
@@ -57,6 +59,12 @@ struct MeterRowModel: Equatable, Identifiable {
         var runsOut: String? = nil
         if own, coloured, settings.warnRunsOut, let r = m.pace.runsOut, m.resetsAt.map({ r < $0 }) ?? true { runsOut = "Runs out \(time.clock(r))" }
 
+        let shown = own && !resetPassed && settings.isSectionShown(.agents)
+            ? feed.agentLines(account: a, meter: m).compactMap { l in
+                Fmt.agentShare(points: l.points, label: l.label).map { (line: l, text: $0) } }
+            : []
+        let agentOld = shown.filter { time.age(of: $0.line.asOf) >= feed.rules.staleAfterS }
+
         let pct = TitleModel.pctText(m.pct)
         var hover = ["\(m.name) \u{00B7} \(pct) used"]
         if coloured, !resetPassed, let r = m.pace.runsOut, m.resetsAt.map({ r < $0 }) ?? false, let resetsAt = m.resetsAt {
@@ -67,6 +75,8 @@ struct MeterRowModel: Equatable, Identifiable {
         } else if let at = m.resetsAt {
             hover.append("Resets \(time.clock(at))")
         }
+        hover += shown.map(\.text)
+        hover += agentOld.map { "\($0.line.label) read \(Fmt.age(time.age(of: $0.line.asOf)))" }
         if fresh.isStale { hover.append("Last read \(Fmt.age(time.age(of: m.readAt)))") }
 
         let stateWord: String
@@ -75,12 +85,17 @@ struct MeterRowModel: Equatable, Identifiable {
         case .grey: stateWord = "grey, not current"
         }
         let resetWord = resetPassed ? ", reset due" : (m.resetsAt.map { ", resets \(time.clock($0))" } ?? "")
-        let voiceOver = "\(m.name), \(TitleModel.whole(m.pct)) percent used, \(stateWord)\(resetWord)."
+        let agentWords = shown.map { s in
+            s.line.points >= 1 ? ", about \(TitleModel.whole(s.line.points)) percent from \(s.line.label)"
+                : ", less than 1 percent from \(s.line.label)"
+        }.joined()
+        let voiceOver = "\(m.name), \(TitleModel.whole(m.pct)) percent used, \(stateWord)\(resetWord)\(agentWords)."
 
         return MeterRowModel(id: m.id, label: settings.labels ? m.name : nil, used: used, shadow: shadow, line: line,
                              tone: tone, pctText: pct, countdown: Fmt.resetText(meter: m, now: time.now),
-                             runsOut: runsOut, hover: hover.joined(separator: "\n"), voiceOver: voiceOver,
-                             glows: tone == .state(.red))
+                             runsOut: runsOut, agent: shown.isEmpty ? nil : shown.map(\.text).joined(separator: " \u{00B7} "),
+                             agentGrey: fresh.isStale || !agentOld.isEmpty, hover: hover.joined(separator: "\n"),
+                             voiceOver: voiceOver, glows: tone == .state(.red))
     }
 }
 
@@ -106,8 +121,19 @@ struct MeterRow: View {
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(width: Layout.countdownColumn, alignment: .trailing)
             }
-            if let runsOut = model.runsOut {
-                Text(runsOut).font(Layout.small).foregroundColor(palette.state(.amber))
+            if model.runsOut != nil || model.agent != nil {
+                HStack(spacing: 0) {
+                    if let runsOut = model.runsOut {
+                        Text(runsOut).foregroundColor(palette.state(.amber))
+                    }
+                    if model.runsOut != nil, model.agent != nil {
+                        Text(" \u{00B7} ").foregroundColor(palette.muted)
+                    }
+                    if let agent = model.agent {
+                        Text(agent).foregroundColor(model.agentGrey ? palette.grey : palette.muted)
+                    }
+                }
+                .font(Layout.small)
             }
         }
         .contentShape(Rectangle())

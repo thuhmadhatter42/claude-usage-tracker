@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
-    private func good() throws -> Data { try Fixture.data("tests/fixtures/feed-v2.json") }
+    private func good() throws -> Data { try Fixture.data("tests/fixtures/feed-v3.json") }
 
     func testFailureKeepsLastGood() throws {
         let m = AppModel(now: Fixture.now)
@@ -41,7 +41,7 @@ final class AppModelTests: XCTestCase {
         let m = AppModel(now: Fixture.now)
         m.apply(.ok(try good()), now: Fixture.now)
         m.apply(.ok(try Fixture.bytes { $0["schema"] = 1 }), now: Fixture.now.addingTimeInterval(60))
-        XCTAssertEqual(m.runError, "Engine sent feed schema 1; this app reads 2")
+        XCTAssertEqual(m.runError, "Engine sent feed schema 1; this app reads 3")
         XCTAssertNotNil(m.feed)
         XCTAssertEqual(m.lastSuccessAt, Fixture.now)
     }

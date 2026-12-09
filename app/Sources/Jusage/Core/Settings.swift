@@ -7,7 +7,7 @@ import Combine
 /// The panel's Show toggles that hide a whole part (R-84, RULINGS 48a): Claude's meters (the account blocks),
 /// open 5-hour windows, today's totals, other people, busiest models, busiest projects.
 enum Section: String, Codable, CaseIterable {
-    case meters, windows, today, people, models, projects
+    case meters, windows, today, people, models, projects, agents
 }
 
 typealias FoldId = String

@@ -55,4 +55,25 @@ final class ErrorBannerTests: XCTestCase {
         XCTAssertEqual(b.first?.text, "sam: This reading matches pat's reset")
         XCTAssertEqual(b.first?.hover, "This reading matches pat's reset")
     }
+
+    func testAgentSourceBanners() throws {
+        for (kind, text) in [("missing", "My agents data missing."), ("unreadable", "My agents data unreadable."),
+                             ("bad_format", "My agents data unreadable."), ("version", "My agents data unreadable.")] {
+            let f = try Fixture.feed { j in
+                var a = j["agents"] as! [String: Any]
+                var src = a["sources"] as! [[String: Any]]
+                src[0]["error"] = ["kind": kind, "text": "export file is not there: ~/export.json"]
+                a["sources"] = src
+                j["agents"] = a
+            }
+            let b = BannerText.banners(feed: f, runError: nil, settings: AppSettings(), time: ViewFixture.time())
+            XCTAssertEqual(b.last?.text, text)
+            XCTAssertEqual(b.last?.hover, "export file is not there: ~/export.json")
+            var s = AppSettings()
+            s.hiddenSections = [.agents]
+            XCTAssertFalse(BannerText.banners(feed: f, runError: nil, settings: s, time: ViewFixture.time()).contains { $0.text == text })
+        }
+        let ok = BannerText.banners(feed: try Fixture.feed(), runError: nil, settings: AppSettings(), time: ViewFixture.time())
+        XCTAssertFalse(ok.contains { $0.id.hasPrefix("agent:") })
+    }
 }

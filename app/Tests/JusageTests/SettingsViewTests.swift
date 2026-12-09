@@ -9,7 +9,7 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertEqual(SettingsRow.allCases, [
             .theme, .accent, .people, .accounts,
             .showMeters, .showLabels, .showMenuBarLabels, .showWarnRunsOut, .showWindows,
-            .showToday, .showModels, .showProjects, .showPeople,
+            .showToday, .showModels, .showProjects, .showPeople, .showAgents,
             .statusLineBackup, .checkEvery, .menuBarShows, .colourByWorstMeter, .openAtLogin, .footer, .quit,
         ])
         XCTAssertEqual(SettingsRow.footerText, "Settings live on this Mac only.")

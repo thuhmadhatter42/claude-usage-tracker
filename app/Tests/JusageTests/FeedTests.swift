@@ -9,10 +9,10 @@ enum Fixture {
     static func data(_ rel: String) throws -> Data { try Data(contentsOf: root.appendingPathComponent(rel)) }
 
     static func json() throws -> [String: Any] {
-        try JSONSerialization.jsonObject(with: data("tests/fixtures/feed-v2.json")) as! [String: Any]
+        try JSONSerialization.jsonObject(with: data("tests/fixtures/feed-v3.json")) as! [String: Any]
     }
 
-    static func feed() throws -> Feed { try Feed.decode(data("tests/fixtures/feed-v2.json")) }
+    static func feed() throws -> Feed { try Feed.decode(data("tests/fixtures/feed-v3.json")) }
 
     /// Decode the golden feed after `bend` has changed its JSON.
     static func feed(bending bend: (inout [String: Any]) -> Void) throws -> Feed {
@@ -36,7 +36,7 @@ enum Fixture {
 final class FeedTests: XCTestCase {
     func testGoldenDecodes() throws {
         let f = try Fixture.feed()
-        XCTAssertEqual(f.schema, 2)
+        XCTAssertEqual(f.schema, 3)
         XCTAssertEqual(f.version, "0.2.0")
         XCTAssertEqual(f.rules.staleAfterS, 900)
         XCTAssertEqual(f.rules.redAt, 97)
@@ -75,18 +75,42 @@ final class FeedTests: XCTestCase {
         XCTAssertEqual(f.generated, Fixture.date("2026-11-27T05:40:00Z"))
     }
 
+    func testSchema2Refused() throws {
+        let data = try Fixture.bytes { $0["schema"] = 2 }
+        XCTAssertThrowsError(try Feed.decode(data)) { e in
+            XCTAssertEqual((e as? FeedError)?.errorDescription, "Engine sent feed schema 2; this app reads 3")
+        }
+    }
+
+    func testAgentsSectionDecodes() throws {
+        let f = try Fixture.feed()
+        XCTAssertEqual(f.agents.sources.map(\.label), ["My agents"])
+        XCTAssertEqual(f.agents.sources[0].id, "1a2b3c4d")
+        XCTAssertNil(f.agents.sources[0].error)
+        let s = f.agents.shares[0]
+        XCTAssertEqual([s.source, s.account, s.meter], ["1a2b3c4d", "/abs/.claude", "weekly"])
+        XCTAssertEqual(s.points, 12.3, accuracy: 1e-9)
+        XCTAssertEqual(s.usd, 41.2, accuracy: 1e-9)
+        XCTAssertEqual(s.totalUsd, 310.0, accuracy: 1e-9)
+    }
+
+    func testAgentsSectionIsRequired() throws {
+        let data = try Fixture.bytes { $0["agents"] = nil }
+        XCTAssertThrowsError(try Feed.decode(data)) { XCTAssertEqual(($0 as? FeedError), .badField("agents")) }
+    }
+
     func testSchema1Refused() throws {
         let data = try Fixture.bytes { $0["schema"] = 1 }
         XCTAssertThrowsError(try Feed.decode(data)) { e in
             XCTAssertEqual(e as? FeedError, .schemaMismatch(found: 1))
-            XCTAssertEqual((e as? FeedError)?.errorDescription, "Engine sent feed schema 1; this app reads 2")
+            XCTAssertEqual((e as? FeedError)?.errorDescription, "Engine sent feed schema 1; this app reads 3")
         }
     }
 
     func testSchemaRefusedBeforeAnythingElseIsRead() throws {
         // Everything else is garbage; the schema alone decides.
-        let data = Data(#"{"schema": 3, "accounts": "nonsense"}"#.utf8)
-        XCTAssertThrowsError(try Feed.decode(data)) { XCTAssertEqual($0 as? FeedError, .schemaMismatch(found: 3)) }
+        let data = Data(#"{"schema": 4, "accounts": "nonsense"}"#.utf8)
+        XCTAssertThrowsError(try Feed.decode(data)) { XCTAssertEqual($0 as? FeedError, .schemaMismatch(found: 4)) }
     }
 
     func testMissingSchemaNamed() {

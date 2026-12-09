@@ -70,7 +70,11 @@ enum TitleModel {
 
         var lines = [a.identity]
         let resets = m.resetsAt.map { " · resets \(Fmt.clock($0, now: now, hour12: hour12, timeZone: timeZone))" } ?? ""
-        lines.append("\(m.name) \(pctText(m.pct))\(resets) · from \(MeterRowModel.sourceName(m.source)) · read \(Fmt.age(now.timeIntervalSince(m.readAt)))")
+        let resetPassed = (m.resetsAt.map { $0 <= now } ?? false) || m.pace.resetDue
+        let agent = !resetPassed && settings.isSectionShown(.agents)
+            ? feed.agentLines(account: a, meter: m).compactMap { Fmt.agentShare(points: $0.points, label: $0.label) }.map { " · \($0)" }.joined()
+            : ""
+        lines.append("\(m.name) \(pctText(m.pct))\(agent)\(resets) · from \(MeterRowModel.sourceName(m.source)) · read \(Fmt.age(now.timeIntervalSince(m.readAt)))")
         if let from = colourFrom { lines.append("Colour from \(from.name)") }
         if let why = fresh.hover(readAt: m.readAt, now: now, hour12: hour12, timeZone: timeZone) { lines.append(why) }
         return TitleItem(text: pctText(m.pct), tag: tag, colour: colour, stale: stale, hover: lines.joined(separator: "\n"))

@@ -31,17 +31,25 @@ enum BannerText {
         for a in TodayModel.accounts(feed: feed, settings: settings) {
             guard let e = a.error else { continue }
             let label = a.label
-            // The engine's own text carries the specifics for kinds that name something (the other account's
-            // label for identity_foreign_reset); the fixed sentence would drop it.
             let text = Staleness.reasons[e.kind] == nil || Self.engineTextKinds.contains(e.kind)
                 ? "\(label): \(e.text)"
                 : line(kind: e.kind, until: e.until, label: label, time: time)
             out.append(Banner(id: a.key, text: text, hover: e.text))
         }
+        if settings.isSectionShown(.agents) {
+            for source in feed.agents.sources {
+                guard let e = source.error else { continue }
+                out.append(Banner(id: "agent:\(source.id)", text: agentLine(label: source.label, kind: e.kind), hover: e.text))
+            }
+        }
         if let shareError = feed.share.error {
             out.append(Banner(id: "share", text: shareFailed, hover: shareError))
         }
         return out
+    }
+
+    static func agentLine(label: String, kind: String) -> String {
+        "\(label) data \(kind == "missing" ? "missing" : "unreadable")."
     }
 
     /// Error kinds outside the closed set (SCORE 1.6.2): the engine is newer than this app. Logged once per feed.

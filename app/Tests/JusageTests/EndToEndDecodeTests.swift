@@ -72,13 +72,13 @@ final class EndToEndDecodeTests: XCTestCase {
         // The real engine's feed with its schema bumped: refused, last good kept, the reason in one line.
         let r = try engine(["menu-json"])
         var j = try JSONSerialization.jsonObject(with: r.out) as! [String: Any]
-        j["schema"] = 3
+        j["schema"] = 4
         let model = MainActor.assumeIsolated { AppModel(now: Date()) }
         MainActor.assumeIsolated {
             model.apply(.ok(r.out), now: Date())
             model.apply(.ok(try! JSONSerialization.data(withJSONObject: j)), now: Date())
         }
-        XCTAssertEqual(MainActor.assumeIsolated { model.runError }, "Engine sent feed schema 3; this app reads 2")
+        XCTAssertEqual(MainActor.assumeIsolated { model.runError }, "Engine sent feed schema 4; this app reads 3")
         XCTAssertNotNil(MainActor.assumeIsolated { model.feed }, "the last good feed stays on screen")
     }
 }

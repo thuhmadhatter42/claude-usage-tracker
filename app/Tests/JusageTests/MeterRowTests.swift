@@ -83,9 +83,9 @@ final class MeterRowTests: XCTestCase {
         XCTAssertEqual(row(try Fixture.feed(), meter: "weekly:fable", settings: s).label, "Weekly · Fable")
     }
 
-    func testHoverIsThreeLines() throws {
+    func testHoverIsThreeLinesPlusTheAgentShare() throws {
         let weekly = row(try Fixture.feed(), meter: "weekly")
-        XCTAssertEqual(weekly.hover, "Weekly \u{00B7} 52% used\nRuns out Sun 20:26, 20h 33m before reset\nResets Mon 17:00")
+        XCTAssertEqual(weekly.hover, "Weekly \u{00B7} 52% used\nRuns out Sun 20:26, 20h 33m before reset\nResets Mon 17:00\n~12% My agents")
     }
 
     func testHoverOmitsTheRunsOutLineWhenNoneIsForecast() throws {
@@ -144,5 +144,82 @@ final class MeterRowTests: XCTestCase {
         let t = TitleModel.make(feed: f, settings: AppSettings(), now: Fixture.now, hour12: false, timeZone: ViewFixture.tz)
         XCTAssertEqual(t[0].text, "37%")
         XCTAssertFalse(t[0].hover.contains("resets"), t[0].hover)
+    }
+
+    private func agentFeed(account: String = "/abs/.claude", points: Double = 12.3, generated: String = "2026-11-26T21:36:00-08:00",
+                           asOf: String = "2026-11-26T21:36:00-08:00", meter: String = "weekly") throws -> Feed {
+        try Fixture.feed { j in
+            var a = j["agents"] as! [String: Any]
+            var src = (a["sources"] as! [[String: Any]])
+            src[0]["generated"] = generated
+            a["sources"] = src
+            a["shares"] = [["source": "1a2b3c4d", "account": account, "meter": meter, "points": points, "usd": 41.2,
+                            "total_usd": 310.0, "as_of": asOf] as [String: Any]]
+            j["agents"] = a
+        }
+    }
+
+    func testAgentSubLineOnTheMeterItBelongsTo() throws {
+        let f = try Fixture.feed()
+        XCTAssertEqual(row(f, meter: "weekly").agent, "~12% My agents")
+        XCTAssertNil(row(f, meter: "session").agent)
+        XCTAssertNil(row(f, meter: "weekly:fable").agent)
+        XCTAssertNil(row(f, account: 1, meter: "weekly").agent, "another account's share never lands here")
+    }
+
+    func testAgentSubLineWording() throws {
+        XCTAssertEqual(row(try agentFeed(points: 0.4), meter: "weekly").agent, "<1% My agents")
+        XCTAssertEqual(row(try agentFeed(points: 1.0), meter: "weekly").agent, "~1% My agents")
+        XCTAssertEqual(row(try agentFeed(points: 12.9), meter: "weekly").agent, "~12% My agents")
+        XCTAssertNil(row(try agentFeed(points: 0), meter: "weekly").agent)
+    }
+
+    func testAgentSubLineSitsBesideRunsOut() throws {
+        let r = row(try Fixture.feed(), meter: "weekly")
+        XCTAssertEqual(r.runsOut, "Runs out Sun 20:26")
+        XCTAssertEqual(r.agent, "~12% My agents")
+    }
+
+    func testAgentSubLineOwnMetersOnlyAndSetting() throws {
+        let f = try Fixture.feed()
+        XCTAssertNil(row(f, meter: "weekly", own: false).agent)
+        var s = AppSettings()
+        s.hiddenSections = [.agents]
+        XCTAssertNil(row(f, meter: "weekly", settings: s).agent)
+        XCTAssertFalse(row(f, meter: "weekly", settings: s).hover.contains("My agents"))
+        XCTAssertFalse(row(f, meter: "weekly", settings: s).voiceOver.contains("My agents"))
+    }
+
+    func testAgentSubLineGoesAtTheReset() throws {
+        let r = row(try Fixture.feed(), meter: "weekly", now: Fixture.date("2026-11-30T17:01:00-08:00"))
+        XCTAssertNil(r.agent)
+    }
+
+    func testAgentSubLineGreysAtFifteenMinutesNotBefore() throws {
+        let f = try agentFeed(asOf: "2026-11-26T21:25:01-08:00")
+        XCTAssertFalse(row(f, meter: "weekly").agentGrey, "14 min 59 s old")
+        XCTAssertFalse(row(f, meter: "weekly").hover.contains("read"))
+        let old = try agentFeed(asOf: "2026-11-26T21:25:00-08:00")
+        let r = row(old, meter: "weekly")
+        XCTAssertTrue(r.agentGrey, "exactly 15 min old")
+        XCTAssertTrue(r.hover.hasSuffix("My agents read 15 min ago"), r.hover)
+        XCTAssertEqual(r.agent, "~12% My agents", "the last value stays")
+    }
+
+    func testAgentSubLineGreysWithItsMeter() throws {
+        let f = try agentFeed(account: "/abs/.claude-newaccount", meter: "session")
+        let r = row(f, account: 1, meter: "session")
+        XCTAssertEqual(r.tone, .grey)
+        XCTAssertEqual(r.agent, "~12% My agents")
+        XCTAssertTrue(r.agentGrey)
+        XCTAssertFalse(r.hover.contains("My agents read"), "the meter's own age line covers it")
+    }
+
+    func testAgentHoverLineAndVoiceOver() throws {
+        let r = row(try Fixture.feed(), meter: "weekly")
+        XCTAssertEqual(r.hover.split(separator: "\n").last.map(String.init), "~12% My agents")
+        XCTAssertEqual(r.voiceOver, "Weekly, 52 percent used, amber, resets Mon 17:00, about 12 percent from My agents.")
+        let small = row(try agentFeed(points: 0.4), meter: "weekly")
+        XCTAssertTrue(small.voiceOver.hasSuffix("less than 1 percent from My agents."), small.voiceOver)
     }
 }

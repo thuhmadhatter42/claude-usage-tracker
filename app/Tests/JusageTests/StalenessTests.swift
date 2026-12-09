@@ -60,7 +60,7 @@ final class StalenessTests: XCTestCase {
 
     @MainActor func testTickAdvancesTheClockOnly() throws {
         let model = AppModel(now: Fixture.now)
-        model.apply(.ok(try Fixture.data("tests/fixtures/feed-v2.json")), now: Fixture.now)
+        model.apply(.ok(try Fixture.data("tests/fixtures/feed-v3.json")), now: Fixture.now)
         let later = Fixture.now.addingTimeInterval(1800)
         model.reevaluateStaleness(now: later)
         XCTAssertEqual(model.clock, later)

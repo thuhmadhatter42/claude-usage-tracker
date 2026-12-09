@@ -1,6 +1,6 @@
 import Foundation
 
-/// S1: feed schema 2 (engine -> app), SCORE section 1.7. Rigid: a wrong schema, a malformed field or a time
+/// S1: feed schema 3 (engine -> app), SCORE section 1.7. Rigid: a wrong schema, a malformed field or a time
 /// without an offset refuses the whole feed (the app keeps its last good one). Other people's reports are the
 /// one exception: they decode one by one and a bad one is dropped (R-154).
 
@@ -11,7 +11,7 @@ enum FeedError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .schemaMismatch(let n): return "Engine sent feed schema \(n); this app reads 2"
+        case .schemaMismatch(let n): return "Engine sent feed schema \(n); this app reads \(Feed.supportedSchema)"
         case .badField(let f): return "Engine sent a feed with a bad field: \(f)"
         case .naiveTime(let s): return "Engine sent a time without an offset: \(s)"
         }
@@ -217,6 +217,30 @@ struct Feed: Decodable {
         let error: String?
         enum CodingKeys: String, CodingKey { case writtenAt = "written_at", error }
     }
+    struct AgentError: Decodable {
+        let kind: String
+        let text: String
+    }
+    struct AgentSource: Decodable {
+        let id: String
+        let label: String
+        let generated: Date?
+        let error: AgentError?
+    }
+    struct AgentShare: Decodable {
+        let source: String
+        let account: String
+        let meter: String
+        let points: Double
+        let usd: Double
+        let totalUsd: Double
+        let asOf: Date
+        enum CodingKeys: String, CodingKey { case source, account, meter, points, usd, totalUsd = "total_usd", asOf = "as_of" }
+    }
+    struct Agents: Decodable {
+        let sources: [AgentSource]
+        let shares: [AgentShare]
+    }
 
     let schema: Int
     let version: String
@@ -233,6 +257,7 @@ struct Feed: Decodable {
     let projectsToday: [ProjectUse]
     let months: [Month]
     private let peopleBox: LossyArray<Person>
+    let agents: Agents
     let statusline: [String: StatusLine]
     let dashboard: String?
     let share: Share
@@ -245,18 +270,19 @@ struct Feed: Decodable {
     enum CodingKeys: String, CodingKey {
         case schema, version, generated, nextDue = "next_due", rules, me, accounts, totals, windows, models, projects
         case projectsToday = "projects_today", months
-        case peopleBox = "people", statusline, dashboard, share, notes
+        case peopleBox = "people", agents, statusline, dashboard, share, notes
     }
+
+    static let supportedSchema = 3
 
     private struct Probe: Decodable { let schema: Int? }
 
-    /// Refuses `schema != 2` before decoding anything else, naming the field.
     static func decode(_ data: Data) throws -> Feed {
         let probe: Probe
         do { probe = try JSONDecoder().decode(Probe.self, from: data) }
         catch { throw FeedError.badField("schema") }
         guard let found = probe.schema else { throw FeedError.badField("schema") }
-        guard found == 2 else { throw FeedError.schemaMismatch(found: found) }
+        guard found == Feed.supportedSchema else { throw FeedError.schemaMismatch(found: found) }
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { d in
@@ -297,4 +323,19 @@ extension Feed.Account {
 
     /// The full line for hovers and notifications: the email, or the label when there is none.
     var identity: String { email.flatMap { $0.isEmpty ? nil : $0 } ?? label }
+}
+
+extension Feed {
+    struct AgentLine: Equatable {
+        let label: String
+        let points: Double
+        let asOf: Date
+    }
+
+    func agentLines(account: Account, meter: Meter) -> [AgentLine] {
+        agents.sources.compactMap { source in
+            agents.shares.first { $0.source == source.id && $0.account == account.key && $0.meter == meter.id }
+                .map { AgentLine(label: source.label, points: $0.points, asOf: $0.asOf) }
+        }
+    }
 }

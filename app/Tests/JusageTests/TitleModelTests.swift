@@ -142,4 +142,17 @@ final class TitleModelTests: XCTestCase {
         XCTAssertEqual(r.pctText, "96%")
         XCTAssertTrue(r.voiceOver.contains("96 percent"), r.voiceOver)
     }
+
+    func testHoverCarriesTheAgentShareOnTheMeterLine() throws {
+        var s = AppSettings()
+        s.menuBarMode = .meter("weekly")
+        let f = try Fixture.feed()
+        let lines = make(f, s)[0].hover.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 2, "the other lines are unchanged")
+        XCTAssertTrue(lines[1].hasPrefix("Weekly 52% \u{00B7} ~12% My agents \u{00B7} resets "), lines[1])
+        s.hiddenSections = [.agents]
+        XCTAssertFalse(make(f, s)[0].hover.contains("My agents"))
+        let session = make(f, AppSettings())[0].hover
+        XCTAssertFalse(session.contains("My agents"), "no share on a meter without one")
+    }
 }
