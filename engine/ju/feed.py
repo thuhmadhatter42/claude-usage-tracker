@@ -90,9 +90,16 @@ def pace_block(p) -> dict:
 FOREIGN_RESET_TEXT = "This reading matches {other}'s reset"
 
 
-def _error_block(acc: AccountLive, label: Callable[[str], str]) -> Optional[dict]:
-    """The account's error; a foreign reset names the other account by its label (R-14)."""
+def _all_fresh(meters: List[dict], now: datetime) -> bool:
+    return bool(meters) and all(
+        m["read_at"] is not None and not m["pace"]["reset_due"]
+        and (now - timeutil.parse_iso(m["read_at"])).total_seconds() < STALE_AFTER_S for m in meters)
+
+
+def _error_block(acc: AccountLive, label: Callable[[str], str], meters: List[dict], now: datetime) -> Optional[dict]:
     if acc.error is None:
+        return None
+    if acc.error.kind == "rate_limited" and _all_fresh(meters, now):
         return None
     text = acc.error.text
     if acc.error.kind == "identity_foreign_reset" and acc.error.other is not None:
@@ -267,7 +274,7 @@ def account_blocks(*, cfg, refresh: RefreshResult, conn, now: datetime,
             "key": key, "number": accounts.number_for(cfg, key),
             "email": ident.email if ident else None, "uuid": uuid, "folders": list(members),
             "weekly_reset": weekly["resets_at"] if weekly else None, "flags": flags,
-            "warning": acc.warning, "error": _error_block(acc, label), "no_session_meter": no_session,
+            "warning": acc.warning, "error": _error_block(acc, label, meters, now), "no_session_meter": no_session,
             "meters": meters,
             "session_share": _session_share(conn, members, meters, no_session, now),
             "missing_people": missing})

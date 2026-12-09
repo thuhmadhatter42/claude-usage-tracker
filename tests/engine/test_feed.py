@@ -188,6 +188,40 @@ class Times(unittest.TestCase):
             s.build([s.block(s.k1, bad, "u-1")])
 
 
+class RateLimitWarning(unittest.TestCase):
+    def error_of(self, kind, age_s):
+        s = Scenario(self)
+        err = ErrorInfo(kind, "text " + kind, NOW)
+        acc = AccountLive(fetched=NOW - timedelta(seconds=age_s), data=REPLY, error=err,
+                          blocked_until=NOW + timedelta(minutes=5))
+        a = s.build([s.block(s.k1, acc, "u-1")])["accounts"][0]
+        return a["error"], a["meters"]
+
+    def test_rate_limited_hidden_while_the_reading_is_fresh_and_the_number_stays(self):
+        err, meters = self.error_of("rate_limited", STALE_AFTER_S - 1)
+        self.assertIsNone(err)
+        self.assertEqual([m["pct"] for m in meters], [float(m["percent"]) for m in REPLY["limits"]])
+
+    def test_rate_limited_shows_from_15_minutes(self):
+        err, _ = self.error_of("rate_limited", STALE_AFTER_S)
+        self.assertEqual(err["kind"], "rate_limited")
+        self.assertIsNotNone(err["until"])
+
+    def test_other_kinds_show_even_when_fresh(self):
+        for kind in ("login_expired", "login_missing", "reply_changed", "identity_changed", "no_network", "http"):
+            with self.subTest(kind):
+                err, _ = self.error_of(kind, 10)
+                self.assertEqual(err["kind"], kind)
+
+    def test_rate_limited_shows_when_a_reset_has_passed(self):
+        s = Scenario(self)
+        err = ErrorInfo("rate_limited", "429", NOW)
+        late = NOW + timedelta(days=30)
+        acc = AccountLive(fetched=late - timedelta(minutes=1), data=REPLY, error=err)
+        a = s.build([s.block(s.k1, acc, "u-1")], now=late)["accounts"][0]
+        self.assertEqual(a["error"]["kind"], "rate_limited")
+
+
 class Sources(unittest.TestCase):
     def test_source_and_disagree(self):
         s = Scenario(self)
