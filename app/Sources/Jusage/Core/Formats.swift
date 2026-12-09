@@ -76,17 +76,4 @@ enum Fmt {
         let left = resetsAt.timeIntervalSince(now)
         return left <= 0 ? resetDueText : countdown(left)
     }
-
-    /// Fills the engine's `{runs_out}` / `{resets}` placeholders with clock times (RULINGS 4).
-    static func words(_ words: String, runsOut: Date?, resetsAt: Date?, now: Date,
-                      hour12: Bool = Fmt.systemHour12, timeZone: TimeZone = .current) -> String {
-        var out = words
-        if let r = runsOut {
-            out = out.replacingOccurrences(of: "{runs_out}", with: clock(r, now: now, hour12: hour12, timeZone: timeZone))
-        }
-        if let r = resetsAt {
-            out = out.replacingOccurrences(of: "{resets}", with: clock(r, now: now, hour12: hour12, timeZone: timeZone))
-        }
-        return out
-    }
 }

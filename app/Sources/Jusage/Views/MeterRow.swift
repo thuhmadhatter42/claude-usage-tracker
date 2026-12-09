@@ -42,8 +42,6 @@ struct MeterRowModel: Equatable, Identifiable {
         }
     }
 
-    private static func whole(_ v: Double) -> Int { Int(v.rounded()) }
-
     static func make(meter m: Feed.Meter, account a: Feed.Account, feed: Feed, settings: AppSettings,
                      time: DisplayTime, own: Bool) -> MeterRowModel {
         let fresh = feed.freshness(of: m, in: a, now: time.now)
@@ -60,30 +58,16 @@ struct MeterRowModel: Equatable, Identifiable {
         if own, coloured, settings.warnRunsOut, let r = m.pace.runsOut, m.resetsAt.map({ r < $0 }) ?? true { runsOut = "Runs out \(time.clock(r))" }
 
         let pct = TitleModel.pctText(m.pct)
-        let period = m.id == "session" ? "session" : "week"
-        var hover = [m.name]
+        var hover = ["\(m.name) \u{00B7} \(pct) used"]
+        if coloured, !resetPassed, let r = m.pace.runsOut, m.resetsAt.map({ r < $0 }) ?? false, let resetsAt = m.resetsAt {
+            hover.append("Runs out \(time.clock(r)), \(Fmt.countdown(resetsAt.timeIntervalSince(r))) before reset")
+        }
         if resetPassed {
-            hover.append("Reset passed; resetting…")
-        } else {
-            hover.append(Fmt.words(m.pace.words, runsOut: m.pace.runsOut, resetsAt: m.resetsAt, now: time.now,
-                                   hour12: time.hour12, timeZone: time.timeZone))
+            hover.append("Reset passed; resetting\u{2026}")
+        } else if let at = m.resetsAt {
+            hover.append("Resets \(time.clock(at))")
         }
-        hover.append("Bright fill: \(pct) used.")
-        if let landing = m.pace.landing, shadow != nil { hover.append("Dark fill: about \(whole(landing))% by the reset at this pace.") }
-        if let e = line { hover.append("White line: \(whole(e * 100))% of the \(period) gone.") }
-        if resetPassed { hover.append("\(Fmt.resetDueText).") }
-        else if let at = m.resetsAt { hover.append("Resets \(time.clock(at)).") }
-        hover.append("From \(sourceName(m.source)), \(Fmt.age(time.age(of: m.readAt))).")
-        switch tone {
-        case .grey:
-            hover.append(time.staleHover(fresh, readAt: m.readAt) ?? "Grey: no current pace for this reading.")
-        case .state(.green):
-            hover.append("Green: on or behind the white line.")
-        case .state(.amber):
-            hover.append("Amber: ahead of the white line (\(pct) used, \(whole(m.pace.e * 100))% of the \(period) gone).")
-        case .state(.red):
-            hover.append("Red: \(whole(feed.rules.redAt))% or more used. Wrap up sessions and save state.")
-        }
+        if fresh.isStale { hover.append("Last read \(Fmt.age(time.age(of: m.readAt)))") }
 
         let stateWord: String
         switch tone {

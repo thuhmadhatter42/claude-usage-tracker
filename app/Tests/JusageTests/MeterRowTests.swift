@@ -45,7 +45,8 @@ final class MeterRowTests: XCTestCase {
         XCTAssertNil(r.runsOut)
         XCTAssertFalse(r.glows, "a grey number never glows red")
         XCTAssertEqual(r.pctText, "98%", "the last value stays visible")
-        XCTAssertTrue(r.hover.contains("Updated 28 min ago (21:12). Anthropic is rate-limiting usage reads."), r.hover)
+        XCTAssertTrue(r.hover.hasSuffix("Last read 28 min ago"), r.hover)
+        XCTAssertFalse(r.hover.contains("rate-limiting"), r.hover)
         // The same meter at 21:26 (14 min old) is still coloured.
         let fresh = row(try Fixture.feed(), account: 1, meter: "session", now: Fixture.date("2026-11-26T21:26:59-08:00"))
         XCTAssertEqual(fresh.tone, .state(.red))
@@ -82,36 +83,42 @@ final class MeterRowTests: XCTestCase {
         XCTAssertEqual(row(try Fixture.feed(), meter: "weekly:fable", settings: s).label, "Weekly · Fable")
     }
 
-    func testHoverNamesSourceAndAge() throws {
-        let r = row(try Fixture.feed(), meter: "session")
-        XCTAssertTrue(r.hover.hasPrefix("Session\n"), "hover names the meter even with Labels off")
-        XCTAssertTrue(r.hover.contains("On pace: about 75% by the reset."))
-        XCTAssertTrue(r.hover.contains("Bright fill: 37% used."), r.hover)
-        XCTAssertTrue(r.hover.contains("Dark fill: about 74% by the reset at this pace."), r.hover)
-        XCTAssertTrue(r.hover.contains("White line: 50% of the session gone."), r.hover)
-        XCTAssertTrue(r.hover.contains("Resets Fri 00:10."), r.hover)
-        XCTAssertTrue(r.hover.contains("From Anthropic, 1 min ago."), r.hover)
-        XCTAssertTrue(r.hover.contains("Green: on or behind the white line."), r.hover)
+    func testHoverIsThreeLines() throws {
+        let weekly = row(try Fixture.feed(), meter: "weekly")
+        XCTAssertEqual(weekly.hover, "Weekly \u{00B7} 52% used\nRuns out Sun 20:26, 20h 33m before reset\nResets Mon 17:00")
+    }
 
+    func testHoverOmitsTheRunsOutLineWhenNoneIsForecast() throws {
+        let r = row(try Fixture.feed(), meter: "session")
+        XCTAssertEqual(r.hover, "Session \u{00B7} 37% used\nResets Fri 00:10")
+    }
+
+    func testHoverHasNoLegendSourceOrStateLines() throws {
+        for id in ["session", "weekly"] {
+            let h = row(try Fixture.feed(), meter: id).hover
+            for word in ["Bright fill", "Dark fill", "White line", "From ", "Amber", "Green", "Red:", "On pace", "At this pace"] {
+                XCTAssertFalse(h.contains(word), "\(word) in \(h)")
+            }
+        }
         let cc = try ViewFixture.feed(account: 0, meter: 0) { m in
             m["source"] = "statusline"; m["read_at"] = "2026-11-26T21:37:00-08:00"
         }
-        XCTAssertTrue(row(cc, meter: "session").hover.contains("From Claude Code, 3 min ago."))
-        let lastGood = try ViewFixture.feed(account: 0, meter: 0) { m in m["source"] = "last_good" }
-        XCTAssertTrue(row(lastGood, meter: "session").hover.contains("From the last good reading, 1 min ago."))
-
-        let w = row(try Fixture.feed(), meter: "weekly")
-        XCTAssertTrue(w.hover.contains("At this pace you hit the limit Sun 20:26"), w.hover)
-        XCTAssertTrue(w.hover.contains("Amber: ahead of the white line (52% used, 46% of the week gone)."), w.hover)
-        let red = row(try Fixture.feed(), account: 1, meter: "session", now: Fixture.date("2026-11-26T21:20:00-08:00"))
-        XCTAssertTrue(red.hover.contains("Red: 97% or more used."), red.hover)
+        XCTAssertFalse(row(cc, meter: "session").hover.contains("Claude Code"))
     }
 
-    func testRunsOutPlaceholderFilled() throws {
-        let f = try ViewFixture.feed(account: 0, meter: 1) { m in
-            var p = m["pace"] as! [String: Any]; p["words"] = "At this pace you hit the limit {runs_out}."; m["pace"] = p
+    func testHoverRunsOutLineNeedsARunOutBeforeTheReset() throws {
+        let afterReset = try ViewFixture.feed(account: 0, meter: 1) { m in
+            var p = m["pace"] as! [String: Any]; p["runs_out"] = "2026-12-01T00:00:00-08:00"; m["pace"] = p
         }
-        XCTAssertTrue(row(f, meter: "weekly").hover.contains("At this pace you hit the limit Sun 20:26."))
+        XCTAssertFalse(row(afterReset, meter: "weekly").hover.contains("Runs out"))
+    }
+
+    func testStaleHoverAddsOnlyTheAge() throws {
+        let r = row(try Fixture.feed(), account: 1, meter: "session")
+        XCTAssertEqual(r.hover.split(separator: "\n").last.map(String.init), "Last read 28 min ago", r.hover)
+        XCTAssertFalse(r.hover.contains("Runs out"), "a grey meter carries no forecast")
+        let fresh = row(try Fixture.feed(), account: 1, meter: "session", now: Fixture.date("2026-11-26T21:26:59-08:00"))
+        XCTAssertFalse(fresh.hover.contains("Last read"), fresh.hover)
     }
 
     func testVoiceOverSentence() throws {

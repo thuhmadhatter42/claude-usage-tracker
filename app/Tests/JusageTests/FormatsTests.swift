@@ -50,13 +50,4 @@ final class FormatsTests: XCTestCase {
         XCTAssertEqual(Fmt.age(23 * 60), "23 min ago")
         XCTAssertEqual(Fmt.age(7500), "2h 05m ago")
     }
-
-    func testWordsFillClockPlaceholders() {
-        let at = Fixture.date("2026-11-27T14:05:00-08:00")
-        let tz = TimeZone(secondsFromGMT: -8 * 3600)!
-        let out = Fmt.words("Hit the limit {runs_out}; resets {resets}.", runsOut: at, resetsAt: at, now: Fixture.now,
-                            hour12: true, timeZone: tz)
-        XCTAssertEqual(out, "Hit the limit Fri 2:05 PM; resets Fri 2:05 PM.")
-        XCTAssertEqual(Fmt.words("No tokens here.", runsOut: nil, resetsAt: nil, now: Fixture.now), "No tokens here.")
-    }
 }

@@ -42,7 +42,7 @@ final class HouseJusageValuesTests: XCTestCase {
     // MARK: Tips
     func testTipsAreBoardTalkAndNameTheControls() {
         XCTAssertEqual(HouseTips.problems(HouseTips.all), [])
-        XCTAssertEqual(HouseTips.hoverBar.body, "Hover a bar to see what each part means.")
+        XCTAssertEqual(HouseTips.hoverBar.body, "Hover a bar for its reset time.")
         XCTAssertEqual(HouseTips.refresh.title, "REFRESH")
         XCTAssertTrue(HouseTips.all.contains(HouseTips.refresh))
         XCTAssertTrue(HouseTips.all.contains(HouseTips.hoverBar))

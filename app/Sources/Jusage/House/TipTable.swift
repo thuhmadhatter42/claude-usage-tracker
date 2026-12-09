@@ -4,7 +4,7 @@
 extension HouseTips {
     static let refresh = HouseTip("REFRESH", "Read usage from Anthropic now.")
     static let dashboard = HouseTip("DASHBOARD", "Open the full usage page.")
-    static let hoverBar = HouseTip("BARS", "Hover a bar to see what each part means.")
+    static let hoverBar = HouseTip("BARS", "Hover a bar for its reset time.")
     static let report = HouseTip("REPORT", "Send a report, log attached.")
     static let accent = HouseTip("COLOR", "Pick the accent colour.")
     static let highContrast = HouseTip("HIGH CONTRAST", "Brighter text, no glow.")

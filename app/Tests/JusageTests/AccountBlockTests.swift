@@ -40,7 +40,7 @@ final class AccountBlockTests: XCTestCase {
         let b = block(try Fixture.feed(), 1)
         XCTAssertEqual(b.meters.map(\.pctText), ["98%", "35%"])
         XCTAssertEqual(b.meters.map(\.tone), [.grey, .grey])
-        XCTAssertTrue(b.meters.allSatisfy { $0.hover.contains("Updated 28 min ago (21:12).") })
+        XCTAssertTrue(b.meters.allSatisfy { $0.hover.hasSuffix("Last read 28 min ago") })
         XCTAssertEqual(block(try Fixture.feed(), 0).meters.map(\.tone), [.state(.green), .state(.amber), .state(.green)])
     }
 
