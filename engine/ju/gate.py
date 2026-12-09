@@ -4,7 +4,8 @@ live`, `update`, `share`, bare `jusage`) calls `refresh`, which holds an exclusi
 first caller's readings fresh, so nothing is fetched twice.
 
 Rules (R-17…R-20 with J's cadence amendment), all in the pure functions below:
-  due        after `read_every_s` (15–600) since the last success; at once when a reset has passed
+  due        after `read_every_s` (15–600) since the last success (SERVICE_REFRESH_S while the account's
+             status-line backup is on); at once when a reset has passed
              since the reading was taken; never before `blocked_until`. Manual skips the cadence
              and a guessed block, never an explicit Retry-After, and is floored at 15 s.
   on_429     Retry-After > 0 → the longest of it (capped at 3600 s), the ladder step and read_every_s,
@@ -59,6 +60,7 @@ class GateDeps:
     observe: Callable[[dict, datetime, Dict[str, int]], Tuple[dict, str]]  # E12 Fingerprint.observe
     login_warning: Callable[[Login], Optional[str]]          # E10's words for a legacy login
     open_db: Callable[[Path], object]                        # E7 open_db -> sqlite3.Connection
+    backup_on: Callable[[str], bool]
     read_every_s: int                                        # E4 config read_every_s
     now: Callable[[], datetime]                              # timeutil.now
     rand: Callable[[], float]                                # random.random, in [0, 1)
@@ -88,11 +90,7 @@ _CAPTURED = ("session", "weekly")      # the meters a status-line capture carrie
 
 
 def due(acc: AccountLive, read_every_s: int, now: datetime, manual: bool,
-        meters: Sequence[Meter], service_at: Optional[datetime] = None) -> GateDecision:
-    """May this folder be read now? `meters` = the parsed meters of `acc.data` (empty if none).
-    next_at = the earliest moment it becomes due (None when due now). `service_at` = the newest
-    usage-service reading in meter_log: a stored status-line reading (RULING 28) carrying per-model
-    meters is due once that is SERVICE_REFRESH_S old (RULING 29), so those never grey."""
+        meters: Sequence[Meter], service_at: Optional[datetime] = None, backup: bool = False) -> GateDecision:
     if not READ_EVERY_MIN <= read_every_s <= READ_EVERY_MAX:
         raise ValueError(f"read_every_s {read_every_s} outside {READ_EVERY_MIN}-{READ_EVERY_MAX}")
     blocked = acc.blocked_until is not None and now < acc.blocked_until
@@ -108,7 +106,7 @@ def due(acc: AccountLive, read_every_s: int, now: datetime, manual: bool,
     resets = sorted(m.resets_at for m in meters if m.resets_at is not None and m.resets_at > acc.fetched)
     if resets and resets[0] <= now:
         return GateDecision(True, "reset_passed", None)
-    cadence_at = acc.fetched + timedelta(seconds=read_every_s)
+    cadence_at = acc.fetched + timedelta(seconds=SERVICE_REFRESH_S if backup else read_every_s)
     if now >= cadence_at:
         return GateDecision(True, "cadence", None)
     service_due = []
@@ -206,7 +204,8 @@ def _refresh_locked(state: Path, accounts: List[str], manual: bool, deps: GateDe
             now = deps.now()
             if conn is None and acc.source == "statusline":
                 conn = deps.open_db(state)
-            if not due(acc, deps.read_every_s, now, manual, _meters(acc, deps), _service_at(conn, members)).due:
+            if not due(acc, deps.read_every_s, now, manual, _meters(acc, deps), _service_at(conn, members),
+                       backup=any(deps.backup_on(k) for k in members)).due:
                 continue
             others, unlearned = {}, False
             for _, other, _ in groups:
@@ -221,7 +220,7 @@ def _refresh_locked(state: Path, accounts: List[str], manual: bool, deps: GateDe
             reader, acc, reading = _read_group(members, acc, others, now, deps, unlearned_others=unlearned)
             key = reader if reader is not None else cur
             live.put(key, acc)
-            changed = True                      # a failure with no reader is saved too: its ladder grows
+            changed = True
             if reader is not None:
                 fetched.append(reader)
             if reading is not None:
@@ -229,8 +228,6 @@ def _refresh_locked(state: Path, accounts: List[str], manual: bool, deps: GateDe
                     conn = deps.open_db(state)
                 log_meters(conn, reader, reading)
     finally:
-        # saved even when something below a fetch raises: a Retry-After or a reading already taken
-        # must never be lost and asked for again (a lost block is a call storm)
         try:
             if changed:
                 deps.store.save(state, live)
@@ -370,7 +367,8 @@ def _next_due(state: Path, live: Live, groups, deps: GateDeps) -> datetime:
             acc = live.account(_current_key(live, members))
             if conn is None and acc.source == "statusline":
                 conn = deps.open_db(state)
-            d = due(acc, deps.read_every_s, now, False, _meters(acc, deps), _service_at(conn, members))
+            d = due(acc, deps.read_every_s, now, False, _meters(acc, deps), _service_at(conn, members),
+                    backup=any(deps.backup_on(k) for k in members))
             times.append(now if d.due else d.next_at)
     finally:
         if conn is not None:

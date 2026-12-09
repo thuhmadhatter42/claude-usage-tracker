@@ -80,6 +80,31 @@ class TestDue(unittest.TestCase):
         # a service reading is never held to this rule
         self.assertFalse(gate.due(fresh(), 600, T0 + timedelta(seconds=59), False, per_model, service_at=None).due)
 
+    def test_backup_on_reads_the_service_only_every_10_minutes(self):
+        acc = fresh()
+        for secs, due in ((59, False), (60, False), (599, False), (600, True)):
+            d = gate.due(acc, 60, T0 + timedelta(seconds=secs), False, [], backup=True)
+            self.assertEqual(d.due, due, secs)
+        d = gate.due(acc, 60, T0 + timedelta(seconds=100), False, [], backup=True)
+        self.assertEqual(d.next_at, T0 + timedelta(seconds=600))
+
+    def test_backup_off_keeps_the_read_every_cadence(self):
+        acc = fresh()
+        self.assertTrue(gate.due(acc, 60, T0 + timedelta(seconds=60), False, [], backup=False).due)
+        self.assertTrue(gate.due(acc, 60, T0 + timedelta(seconds=60), False, []).due)
+
+    def test_backup_on_still_reads_at_once_when_never_read_manual_or_reset_passed(self):
+        self.assertTrue(gate.due(AccountLive(), 60, T0, False, [], backup=True).due)
+        self.assertTrue(gate.due(fresh(), 60, T0 + timedelta(seconds=20), True, [], backup=True).due)
+        reset = T0 + timedelta(seconds=20)
+        meters = [Meter("session", "Session", 50.0, reset, 18000)]
+        d = gate.due(fresh(), 60, T0 + timedelta(seconds=21), False, meters, backup=True)
+        self.assertEqual((d.due, d.reason), (True, "reset_passed"))
+
+    def test_backup_on_respects_a_block(self):
+        acc = replace(fresh(), blocked_until=T0 + timedelta(seconds=900))
+        self.assertFalse(gate.due(acc, 60, T0 + timedelta(seconds=700), False, [], backup=True).due)
+
     def test_reset_passed_never_beats_block(self):
         acc = gate.on_429(fresh(), 120, T0, lambda: 0.0, 60)
         meters = [Meter("session", "Session", 50.0, T0 + timedelta(seconds=5), 18000)]
@@ -224,6 +249,7 @@ class Script:
         c.executescript(METER_LOG_DDL.replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS"))
         c.close()
         self.read_every = read_every
+        self.backup = set()
 
     def rows(self, sql):
         c = sqlite3.connect(str(self.db))
@@ -268,7 +294,8 @@ class Script:
             store=LiveStore(self.io.store_io()), find_login=self.find_login, read_uuid=self.read_uuid,
             fetch=self.fetch, parse=self.parse, check_stable=self.check_stable, observe=self.observe_fn,
             login_warning=lambda login: "old login" if login.legacy else None,
-            open_db=lambda state: sqlite3.connect(str(self.db)), read_every_s=self.read_every, now=lambda: self.clock[0],
+            open_db=lambda state: sqlite3.connect(str(self.db)), backup_on=lambda k: k in self.backup,
+            read_every_s=self.read_every, now=lambda: self.clock[0],
             rand=lambda: 0.0, log=self.io.log)
 
 
@@ -303,6 +330,20 @@ class TestRefresh(RefreshCase):
         self.assertEqual(rows, [(self.a, "session", "service"), (self.a, "weekly", "service")])
         self.assertEqual(res.next_due, T0 + timedelta(seconds=60))
         self.assertEqual([(blk.key, blk.folders) for blk in res.accounts], [(self.a, [self.a])])
+
+    def test_backup_on_account_is_read_by_the_gate_only_every_10_minutes(self):
+        s = Script(self.io, self.state, logins={self.a: "ta", self.b: "tb"}, uuids={self.a: ["u1"], self.b: ["u2"]},
+                   replies={"ta": [reply(40 + i) for i in range(3)], "tb": [reply(10 + i) for i in range(14)]})
+        s.backup = {self.a}
+        gate.refresh(self.state, [self.a, self.b], manual=False, deps=s.deps())
+        reads = 0
+        for _ in range(12):
+            s.clock[0] += timedelta(seconds=60)
+            res = gate.refresh(self.state, [self.a, self.b], manual=False, deps=s.deps())
+            reads += res.fetched.count(self.a)
+        self.assertEqual(reads, 1)
+        self.assertEqual(s.fetched_tokens.count("ta"), 2)
+        self.assertEqual(s.fetched_tokens.count("tb"), 13)
 
     def test_legacy_login_sets_warning(self):
         leg = str(self.home.home / ".claude-legacy")
@@ -629,7 +670,7 @@ CALLER = textwrap.dedent('''
         find_login=lambda f: Login(service="s", token=f, expires_at=None, legacy=False),
         read_uuid=lambda f: "uuid-" + f, fetch=fetch, parse=Script.parse, check_stable=Script.check_stable,
         observe=lambda anchor, w, o: (anchor, "accept"), login_warning=lambda l: None, open_db=open_db,
-        read_every_s=60, now=timeutil.now, rand=lambda: 0.0, log=io.log)
+        backup_on=lambda k: False, read_every_s=60, now=timeutil.now, rand=lambda: 0.0, log=io.log)
     res = gate.refresh(state, [a, b], manual=False, deps=deps)
     print(json.dumps({"fetched": res.fetched,
                       "pcts": {k: res.live.account(k).data["meters"][0]["pct"] for k in (a, b)}}))

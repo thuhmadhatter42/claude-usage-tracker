@@ -235,15 +235,24 @@ class StatuslinePrimary(Base):
         live = json.loads((self.h.state / "live.json").read_text())["accounts"][self.k1]
         self.assertEqual((live["source"], live["fetched"]), ("statusline", cap["captured_at"]))
 
-    def test_capture_older_than_cadence_reads_the_endpoint(self):
+    def test_capture_older_than_10_minutes_reads_the_endpoint(self):
         self.backup_on()
         self.statusline()
-        self.capture(300)                                  # cadence is 60 s
+        self.capture(700)
         with support.FakeUsageServer([(200, {}, reply())]) as srv:
             rc, out, err = self.main("menu-json", url=srv.url)
             self.assertEqual(rc, 0, err)
             self.assertEqual(len(srv.requests), 1)
         self.assertEqual(json.loads(out)["accounts"][0]["meters"][0]["source"], "service")
+
+    def test_capture_younger_than_10_minutes_means_no_endpoint_call(self):
+        self.backup_on()
+        self.statusline()
+        self.capture(300)
+        with support.FakeUsageServer([(200, {}, reply())]) as srv:
+            rc, out, err = self.main("menu-json", url=srv.url)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(len(srv.requests), 0)
 
     def test_rejected_capture_never_counts(self):
         self.backup_on()

@@ -163,6 +163,7 @@ class Run:
             observe=identity.observe,
             login_warning=_login_warning,
             open_db=lambda state: ledger_db.open_db(state, self.keys, log=houselog.log),
+            backup_on=lambda key: key in _statusline_enabled(cfg),
             read_every_s=cfg.read_every_s,
             now=timeutil.now,
             rand=random.random,
