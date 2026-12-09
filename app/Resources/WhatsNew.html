@@ -1,6 +1,12 @@
 <!doctype html><meta charset="utf-8"><title>What's New in jusage</title>
 <body style="background:#1e1e1e;color:#eee;font:15px/1.5 Helvetica Neue,sans-serif;max-width:40em;margin:3em auto;padding:0 1em">
 <h1>What's New</h1>
+<h2>0.2.2</h2>
+<ul>
+<li>Far fewer "rate-limiting" warnings: with the status-line backup on, Anthropic is read about every 10 minutes instead of every minute, and the warning stays hidden while the numbers are under 15 minutes old.</li>
+<li>Status-line readings that landed mid-refresh are no longer thrown away as "dated in the future".</li>
+<li>Meter hover is three lines: the meter and its percent, when it runs out, when it resets, plus how old a grey reading is.</li>
+</ul>
 <h2>0.2.1</h2>
 <ul>
 <li>Sharing works with older jusage again. The full report is now saved as a <code>.r3</code> file, and a <code>.json</code> copy in the old shape sits beside it, so people still on 0.1.x or 0.2.0 see your numbers instead of a broken dashboard.</li>

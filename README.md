@@ -43,7 +43,8 @@ forecast in words.
   under it, or if its weekly reset matches another account's.
 - Reads each account no more often than every 60 seconds by default (15 s to 10 min,
   `jusage config read-every <seconds>` or the app's settings). A rate limit (`Retry-After`) or
-  backoff always wins over that cadence.
+  backoff always wins over that cadence. With the status-line backup on for an account, it reads
+  Anthropic only when that account's newest reading is 10 minutes old.
 - `share` writes `<you>@<host>-<id>.r3` into a folder you sync with the others. `<id>` is four
   random characters made once per install. Beside it goes `<you>@<host>-<id>.json`, the same numbers
   in the shape jusage 0.1.x and 0.2.0 read (they read every `*.json` and cannot read the `.r3`).
