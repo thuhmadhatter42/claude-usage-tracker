@@ -48,7 +48,7 @@ DISAGREE_RESET_S = 120
 COLS = ("input", "cache_5m", "cache_1h", "cache_read", "output")
 
 # Schema versions
-FEED_SCHEMA = 2
+FEED_SCHEMA = 3
 LIVE_SCHEMA = 2
 DB_SCHEMA = 3
 REPORT_VERSION = 3

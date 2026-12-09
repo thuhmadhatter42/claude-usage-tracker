@@ -52,6 +52,7 @@ NO_SPLIT = SplitView(None, [])
 
 StatuslineFn = Callable[[AccountBlock, Dict[str, int], datetime], StatuslineView]
 SplitFn = Callable[[Meter, Optional[str], datetime], SplitView]
+AgentsFn = Callable[[List[dict]], dict]
 
 
 # ---------------------------------------------------------------- E15's capture files (read only)
@@ -336,22 +337,23 @@ def rules(cfg) -> dict:
     return {"stale_after_s": STALE_AFTER_S, "red_at": RED_AT, "warmup_e": WARMUP_E, "read_every_s": cfg.read_every_s}
 
 
+def agents_block(sources: Sequence[dict], shares: Sequence[dict]) -> dict:
+    return {"sources": list(sources), "shares": list(shares)}
+
+
 def build_feed(*, cfg, refresh: RefreshResult, conn, pricing, now: datetime, version: str,
-               statusline_view: StatuslineFn, split_view: SplitFn, people: List[dict], notes: List[str],
-               share: dict, dashboard: Optional[str]) -> dict:
-    """Feed schema 2, exactly. `people` are E20's peer blocks already in §1.7 shape; `share` is
-    {"written_at", "error"}; `dashboard` the page path or None. Raises NaiveTime on any time
-    without an offset (a bug, never papered over)."""
+               statusline_view: StatuslineFn, split_view: SplitFn, agents_view: AgentsFn, people: List[dict],
+               notes: List[str], share: dict, dashboard: Optional[str]) -> dict:
     timeutil.iso(now)
     seen = views(refresh, statusline_view, now)
     today = now.astimezone().date()
     day, week_from = today.isoformat(), (today - timedelta(days=6)).isoformat()
+    account_list = account_blocks(cfg=cfg, refresh=refresh, conn=conn, now=now, views=seen, split_view=split_view)
     return {
         "schema": FEED_SCHEMA, "version": version, "generated": _iso(now), "next_due": _iso(refresh.next_due),
         "rules": rules(cfg),
         "me": {"user": config.user_name(cfg), "install_id": cfg.install_id},
-        "accounts": account_blocks(cfg=cfg, refresh=refresh, conn=conn, now=now,
-                                   views=seen, split_view=split_view),
+        "accounts": account_list,
         "totals": {"as_of": _iso(now),
                    "today": _totals(ledger_query.totals(conn, pricing, day, day), calls=True),
                    "week": _totals(ledger_query.totals(conn, pricing, week_from, day), calls=False)},
@@ -361,6 +363,7 @@ def build_feed(*, cfg, refresh: RefreshResult, conn, pricing, now: datetime, ver
         "projects_today": _projects(ledger_query.top_projects(conn, pricing, day, day, None)),
         "months": _months(conn, pricing),
         "people": list(people),
+        "agents": agents_view(account_list),
         "statusline": statusline_block(cfg, refresh, seen),
         "dashboard": dashboard,
         "share": {"written_at": share.get("written_at"), "error": share.get("error")},

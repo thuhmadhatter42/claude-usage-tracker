@@ -22,8 +22,8 @@ test("the pace fixture rows are loadable and carry expectations", function () {
   assert(f.rows.every(function (r) { return r.expect && typeof r.expect.forecast === "boolean"; }));
 });
 
-test("the golden feed decodes and is schema 2", function () {
-  var feed = readJSON("tests/fixtures/feed-v2.json");
-  assertEqual(feed.schema, 2);
+test("the golden feed decodes and is schema 3", function () {
+  var feed = readJSON("tests/fixtures/feed-v3.json");
+  assertEqual(feed.schema, 3);
   assertEqual(feed.rules.stale_after_s, 900);
 });

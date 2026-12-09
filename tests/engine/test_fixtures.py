@@ -217,14 +217,14 @@ def walk(o):
 
 class FeedFixtureTests(unittest.TestCase):
     TOP = ["schema", "version", "generated", "next_due", "rules", "me", "accounts", "totals", "windows",
-           "models", "projects", "projects_today", "months", "people", "statusline", "dashboard", "share", "notes"]
+           "models", "projects", "projects_today", "months", "people", "agents", "statusline", "dashboard", "share", "notes"]
     ACCOUNT = ["key", "number", "email", "uuid", "folders", "weekly_reset", "flags", "warning", "error",
                "no_session_meter", "meters", "session_share", "missing_people"]
     METER = ["id", "name", "pct", "resets_at", "read_at", "source", "period_s", "disagree", "pace", "split"]
     PACE = ["e", "landing", "state", "forecast", "runs_out", "reset_due", "words"]
 
     def setUp(self):
-        self.feed = support.load_fixture("feed-v2.json")
+        self.feed = support.load_fixture("feed-v3.json")
 
     def test_top_level_keys_exactly_the_schema(self):
         self.assertEqual(list(self.feed), self.TOP)
@@ -232,6 +232,12 @@ class FeedFixtureTests(unittest.TestCase):
         self.assertRegex(self.feed["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(self.feed["rules"], {"stale_after_s": C.STALE_AFTER_S, "red_at": 97, "warmup_e": 0.03,
                                               "read_every_s": C.READ_EVERY_DEFAULT})
+
+    def test_agents_section_shape(self):
+        agents = self.feed["agents"]
+        self.assertEqual(list(agents), ["sources", "shares"])
+        self.assertEqual(list(agents["sources"][0]), ["id", "label", "generated", "error"])
+        self.assertEqual(list(agents["shares"][0]), ["source", "account", "meter", "points", "usd", "total_usd", "as_of"])
 
     def test_every_time_has_an_offset(self):
         n = 0

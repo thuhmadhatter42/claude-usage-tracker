@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PATTERNS = ["Users" + "/", "j" + "shriver", "dandev" + "itto", "goat" + "-arc", "Al" + "ex"]
+PATTERNS = ["Users" + "/", "j" + "shriver", "dandev" + "itto", "goat" + "-arc", "Al" + "ex", "." + "godview",
+            "GOD" + " view"]
 SWEEP = re.compile("|".join(re.escape(p) for p in PATTERNS))
 # RULINGS 40: pasted house-kit code holds generic fixture home paths. Exempt this one file by
 # exact path, nothing else.

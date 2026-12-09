@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "version": "0.2.0",
  "generated": "2026-11-26T21:40:00-08:00",
  "next_due": "2026-11-26T21:41:00-08:00",
@@ -369,6 +369,27 @@
    ]
   }
  ],
+ "agents": {
+  "sources": [
+   {
+    "id": "1a2b3c4d",
+    "label": "My agents",
+    "generated": "2026-11-26T21:36:00-08:00",
+    "error": null
+   }
+  ],
+  "shares": [
+   {
+    "source": "1a2b3c4d",
+    "account": "/abs/.claude",
+    "meter": "weekly",
+    "points": 12.3,
+    "usd": 41.2,
+    "total_usd": 310.0,
+    "as_of": "2026-11-26T21:36:00-08:00"
+   }
+  ]
+ },
  "statusline": {
   "/abs/.claude": {
    "enabled": false,

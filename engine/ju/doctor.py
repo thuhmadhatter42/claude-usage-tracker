@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Mapping, Optional
 
-from ju import accounts, feed, formats, fsutil, gate, keychain, timeutil, usage_client
+from ju import accounts, agent_export, feed, formats, fsutil, gate, keychain, timeutil, usage_client
 from ju.config import ConfigReadOnly, ConfigStore
 from ju.constants import STALE_AFTER_S
 from ju.contracts import LoginError
@@ -29,7 +29,7 @@ def _minute(m: int) -> str:
     return f"{_WEEKDAYS[day]} {rest // 60:02d}:{rest % 60:02d} UTC"
 
 
-def _ago(seconds: float) -> str:
+def ago(seconds: float) -> str:
     return "just now" if seconds < 60 else f"{formats.countdown(seconds)} ago"
 
 
@@ -59,7 +59,7 @@ def _keychain(key: str, hints, env, now: datetime, probe: Callable) -> (List[str
         if r.status == "ok":
             exp = r.login.expires_at
             if exp is not None and now >= exp:
-                status, failure = f"ok but expired {_ago((now - exp).total_seconds())}", "the login has expired; " + keychain.EXPIRED_TEXT
+                status, failure = f"ok but expired {ago((now - exp).total_seconds())}", "the login has expired; " + keychain.EXPIRED_TEXT
             else:
                 status = "ok" + (f", expires in {formats.countdown((exp - now).total_seconds())}" if exp else "")
                 chosen = service
@@ -90,6 +90,15 @@ def _credentials_file(key: str) -> (List[str], Optional[str], Optional[str]):
     if f.is_file():
         return [f"  login file: {f} present"], str(f), None
     return [f"  login file: {f} missing"], None, f"no login file; {LOGIN_FIX}"
+
+
+def agent_source(entry: Mapping[str, str], now: datetime) -> str:
+    head = f"agent source {entry['label']}  {entry['path']}  "
+    try:
+        export = agent_export.read(entry["path"])
+    except agent_export.AgentExportError as e:
+        return f"{head}{e.kind}: {e.text}"
+    return f"{head}OK, generated {ago((now - export.generated).total_seconds())}, {len(export.spans)} spans"
 
 
 def run(state, env: Mapping[str, str], *, store: LiveStore, now: Optional[datetime] = None,
@@ -133,7 +142,7 @@ def run(state, env: Mapping[str, str], *, store: LiveStore, now: Optional[dateti
 
         meters = usage_client.parse(acc.data).meters if acc.data is not None else []
         d = gate.due(acc, cfg.read_every_s, now, False, meters)
-        read = f"last good reading {_ago((now - acc.fetched).total_seconds())}" if acc.fetched else "never read"
+        read = f"last good reading {ago((now - acc.fetched).total_seconds())}" if acc.fetched else "never read"
         out.append(f"  gate: {'due now' if d.due else 'next read ' + timeutil.iso(d.next_at)} ({d.reason}); {read}")
         if acc.error is not None:
             out.append(f"  last error {acc.error.kind}: {acc.error.text} (at {timeutil.iso(acc.error.at)})")
@@ -152,7 +161,7 @@ def run(state, env: Mapping[str, str], *, store: LiveStore, now: Optional[dateti
         if cap is not None:
             at = timeutil.parse_iso(cap["captured_at"])
             age = (now - at).total_seconds()
-            cap_text = f"last capture {_ago(age)} ({timeutil.iso(at)})"
+            cap_text = f"last capture {ago(age)} ({timeutil.iso(at)})"
             if enabled and age >= STALE_AFTER_S:
                 warns.append("status-line capture older than 15 minutes")
         elif enabled:
@@ -165,5 +174,6 @@ def run(state, env: Mapping[str, str], *, store: LiveStore, now: Optional[dateti
             verdicts.append(f"WARN {name}: " + "; ".join(warns))
         else:
             verdicts.append(f"OK {name}: login, identity and gate are healthy")
+    out += [agent_source(e, now) for e in cfg.agent_sources]
     out.append("")
     return out + verdicts

@@ -35,6 +35,20 @@ class PricingTests(unittest.TestCase):
         self.assertEqual(pricing.rate_for(p, "claude-opus-4-1-20250805").input, 15.0)
         self.assertEqual(pricing.rate_for(p, "claude-opus-4").input, 15.0)
 
+    def test_bundled_table_prices_the_models_the_agent_exports_carry(self):
+        p = pricing.load(Path(__file__).resolve().parents[2] / "engine" / "pricing.json")
+        for model, want in (("claude-haiku-5-5", (0.1, 0.5, 0.01)), ("claude-sonnet-5-5", (2.0, 10.0, 0.1)),
+                            ("claude-opus-5-5", (4.0, 20.0, 0.2)), ("claude-sonnet-5", (2.0, 10.0, 0.2)),
+                            ("claude-opus-5", (5.0, 25.0, 0.5)), ("claude-haiku-4-5", (1.0, 5.0, 0.1))):
+            r = pricing.rate_for(p, model)
+            self.assertEqual((r.input, r.output, r.cache_read), want, model)
+
+    def test_haiku_5_5_one_million_of_each_column(self):
+        p = pricing.load(Path(__file__).resolve().parents[2] / "engine" / "pricing.json")
+        c = pricing.cost_usd(p, row("claude-haiku-5-5", input=1_000_000, cache_5m=1_000_000, cache_1h=1_000_000,
+                                    cache_read=1_000_000, output=1_000_000))
+        self.assertAlmostEqual(c, 0.10 + 0.125 + 0.20 + 0.01 + 0.50)
+
     def test_multipliers_from_file(self):
         table = dict(BASE, _multipliers={"cache_5m": 1.5, "cache_1h": 3.0})
         p = pricing.load(write(table))

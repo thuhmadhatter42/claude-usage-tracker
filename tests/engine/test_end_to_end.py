@@ -6,7 +6,7 @@ that records every path it opens or lists, and no path under the account's real 
 
     report written by share.py  -> dashboard renders it            (RULING 35)
     a Mac with no Claude account -> share writes an empty report   (RULING 50)
-    menu-json                    -> the golden feed's shape        (tests/fixtures/feed-v2.json)
+    menu-json                    -> the golden feed's shape        (tests/fixtures/feed-v3.json)
     status-line capture          -> the primary reading            (RULINGS 28/29)
     staleness                    -> flips at exactly 900 s         (RULING 33)
 """
@@ -237,10 +237,76 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, "")
         feed = json.loads(r.stdout)
-        gold = support.load_fixture("feed-v2.json")
+        gold = support.load_fixture("feed-v3.json")
         self.assertEqual(feed["people"][0]["user"], "Lee", "a peer report reaches the feed")
         self.assertTrue(feed["accounts"][0]["meters"], "the account has meters")
         self.assert_same_shape(feed, gold)
+
+    # ------------------------------------------------------------------ agent sources never leave this Mac
+
+    CANARY = "CANARY-7f3a"
+    CANARY_MODEL = "claude-canary-9"
+
+    def canary_export(self):
+        now = timeutil.now()
+        span = {"account": "u-1", "kind": "judge", "start": timeutil.iso(now - timedelta(minutes=20)),
+                "end": timeutil.iso(now - timedelta(minutes=19)), "input": 1_000_000, "cache_5m": 0, "cache_1h": 0,
+                "cache_read": 0, "output": 0}
+        body = {"format": "jusage-agent-export", "version": 1, "source": "canary", "label": self.CANARY,
+                "host": "canary-host", "generated": timeutil.iso(now), "covers_from": timeutil.iso(now - timedelta(days=8)),
+                "spans": [dict(span, model=self.CANARY_MODEL), dict(span, model="claude-opus-5")]}
+        path = self.h.home / "agent-export.json"
+        path.write_text(json.dumps(body))
+        return path
+
+    @staticmethod
+    def key_shape(v):
+        return {k: EndToEnd.key_shape(x) for k, x in v.items()} if isinstance(v, dict) else None
+
+    def test_canary_is_never_in_a_shared_report_its_copy_or_the_dashboard(self):
+        self.account()
+        self.transcript(tokens=500)
+        reports = self.h.home / "shared"
+        with support.FakeUsageServer([(200, {}, reply(37, 52))]) as srv:
+            first = self.engine("update", "--reports", str(reports), "--user", "Sam", url=srv.url)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            before = json.loads(next(reports.glob("Sam@*.r3")).read_text())
+            added = self.engine("agents", "add", str(self.canary_export()))
+            self.assertEqual(added.returncode, 0, added.stderr)
+            again = self.engine("update", "--user", "Sam", url=srv.url)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            menu = self.engine("menu-json", url=srv.url)
+            self.assertEqual(menu.returncode, 0, menu.stderr)
+        agents = json.loads(menu.stdout)["agents"]
+        self.assertEqual(agents["sources"][0]["label"], self.CANARY, "the feed carries it: this test can fail")
+        self.assertEqual([s["meter"] for s in agents["shares"]], ["session", "weekly"])
+        files = sorted(reports.glob("Sam@*")) + [self.h.state / "dashboard.html"]
+        self.assertEqual([f.suffix for f in files], [".json", ".r3", ".html"])
+        for f in files:
+            raw = f.read_bytes()
+            for needle in (self.CANARY, self.CANARY_MODEL, "canary-host", "agent-export", '"agents"', "agent_sources"):
+                self.assertNotIn(needle.encode(), raw, f"{needle} in {f.name}")
+        after = json.loads(next(reports.glob("Sam@*.r3")).read_text())
+        self.assertEqual(self.key_shape(after), self.key_shape(before))
+        self.assertEqual({u: self.key_shape(b) for u, b in after["live"].items()},
+                         {u: self.key_shape(b) for u, b in before["live"].items()})
+        self.assertEqual([[sorted(m) for m in b["meters"]] for b in after["live"].values()],
+                         [[sorted(m) for m in b["meters"]] for b in before["live"].values()])
+        self.assertEqual([m["id"] for b in after["live"].values() for m in b["meters"]],
+                         [m["id"] for b in before["live"].values() for m in b["meters"]])
+
+    def test_a_mac_with_no_source_has_an_empty_section_and_opens_nothing_of_an_agent_system(self):
+        self.account()
+        self.transcript()
+        with support.FakeUsageServer([(200, {}, reply(37, 52))]) as srv:
+            r = self.engine("menu-json", url=srv.url)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["agents"], {"sources": [], "shares": []})
+        opened = self.seen.read_text().splitlines()
+        self.assertTrue(opened)
+        home = os.path.realpath(str(self.h.home))
+        self.assertEqual([l for l in opened if "godview" in l.lower()
+                          or (l.startswith((home, str(self.h.home))) and "agent" in l.lower())], [])
 
     # ------------------------------------------------------------------ RULING 50
 

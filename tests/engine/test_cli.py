@@ -113,7 +113,7 @@ class MenuJson(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, "")
         feed = json.loads(r.stdout)                  # the whole of stdout is one JSON document
-        self.assertEqual(feed["schema"], 2)
+        self.assertEqual(feed["schema"], 3)
         self.assertEqual(feed["accounts"][0]["key"], self.k1)
         self.assertEqual(feed["accounts"][0]["number"], 1)
         self.assertEqual(feed["accounts"][0]["error"]["kind"], "login_missing")

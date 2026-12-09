@@ -115,13 +115,25 @@ class ConfigTests(unittest.TestCase):
 
     def test_wrong_typed_known_key_refused_loudly(self):
         for key, value in (("read_every_s", "60"), ("read_every_s", 5), ("read_every_s", 601),
-                           ("config_dirs", "x"), ("accounts", []), ("share_projects", "yes")):
+                           ("config_dirs", "x"), ("accounts", []), ("share_projects", "yes"),
+                           ("agent_sources", "x"), ("agent_sources", ["/a"]), ("agent_sources", [{"path": "/a"}]),
+                           ("agent_sources", [{"path": "", "label": "L"}]),
+                           ("agent_sources", [{"path": "/a", "label": "L", "x": 1}])):
             with self.subTest(key=key, value=value):
                 (self.state / "config.json").write_text(json.dumps({key: value}))
                 with self.assertRaises(config.ConfigError) as cm:
                     config.ConfigStore.load(self.state)
                 self.assertIn(key, str(cm.exception))
                 self.assertTrue((self.state / "config.json").exists())  # not moved: a human edit to fix
+
+    def test_agent_sources_default_empty_and_round_trip(self):
+        self.assertEqual(config.ConfigStore.load(self.state).agent_sources, [])
+        with config.ConfigStore.edit(self.state) as cfg:
+            cfg.agent_sources = [{"path": "/a/b.json", "label": "L"}]
+        self.assertEqual(config.ConfigStore.load(self.state).agent_sources, [{"path": "/a/b.json", "label": "L"}])
+        with self.assertRaises(config.ConfigError):
+            with config.ConfigStore.edit(self.state) as cfg:
+                cfg.agent_sources = [{"path": 3, "label": "L"}]
 
     def test_unknown_keys_preserved(self):
         (self.state / "config.json").write_text(json.dumps({"future": {"a": [1]}, "user": "Sam"}))

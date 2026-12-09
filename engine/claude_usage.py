@@ -6,11 +6,11 @@ Commands: scan [--full] · live [--raw] [--force] · menu-json [--force] ·
 report --by day|model|account|project|blocks [--since] [--account] [--last] · set-user NAME ·
 share [--reports] [--user] [--projects|--no-projects] · dashboard [--reports] [--out] [--open] ·
 update [--reports] [--user] [--out] [--open] [--projects|--no-projects] · doctor ·
-statusline on|off|status [--folder K | --all] · config get [KEY] | read-every SECONDS | python PATH
+statusline on|off|status [--folder K | --all] · agents [add|remove PATH] · config get [KEY] | read-every SECONDS | python PATH
 
 Exit codes: 0 done; 2 bring-up refused (one stderr line `jusage: <file>: <problem>`); 1 any other
 failure (one stderr line; the full trace goes to logs/engine.log). `menu-json` prints feed schema
-2 and nothing else on stdout.
+3 and nothing else on stdout.
 
 This file wires the engine's chairs together and owns nothing else: the start order (state folder
 0700, bring-up, config edit), the one gate wiring (RULING 14), and the adapters to E15 (status
@@ -26,6 +26,7 @@ if _ENGINE not in sys.path:
     sys.path.insert(0, _ENGINE)                        # RULING 5: the package is `ju`, found here
 
 import argparse                                         # noqa: E402
+import hashlib                                          # noqa: E402
 import importlib                                        # noqa: E402
 import json                                             # noqa: E402
 import os                                               # noqa: E402
@@ -37,7 +38,7 @@ from dataclasses import dataclass, field               # noqa: E402
 from datetime import datetime, timedelta               # noqa: E402
 from typing import Callable, Dict, List, Optional, Tuple      # noqa: E402
 
-from ju import (accounts, bringup, cli_report, config, constants, doctor, feed, fsutil, gate,  # noqa: E402
+from ju import (accounts, agent_export, agent_share, bringup, cli_report, config, constants, doctor, feed, fsutil, gate,  # noqa: E402
                 houselog, identity, keychain, ledger_db, ledger_query, ledger_scan, pricing as pricing_mod,
                 timeutil, usage_client)
 from ju.config import ConfigError, ConfigStore          # noqa: E402
@@ -47,6 +48,7 @@ from ju.live_store import LiveStore, StoreIO, log_meters  # noqa: E402
 USAGE_URL = constants.USAGE_URL          # read at call time, so tests point it at a FakeUsageServer
 LEGACY_LOGIN_WARNING = "login read from the legacy Keychain item, which names no account"
 DASHBOARD_NAME = "dashboard.html"
+AGENT_ID_LEN = 8
 
 
 class UsageError(Exception):
@@ -95,6 +97,25 @@ def _module(name: str):
     return importlib.import_module(name)
 
 
+def agent_id(path: str) -> str:
+    return hashlib.sha256(path.encode("utf-8")).hexdigest()[:AGENT_ID_LEN]
+
+
+@dataclass(frozen=True)
+class AgentRead:
+    entry: dict
+    export: Optional[agent_export.AgentExport]
+    error: Optional[agent_export.AgentExportError]
+
+    @property
+    def id(self) -> str:
+        return agent_id(self.entry["path"])
+
+    @property
+    def label(self) -> str:
+        return self.export.label if self.export is not None else self.entry["label"]
+
+
 @dataclass
 class Run:
     state: Path
@@ -104,6 +125,7 @@ class Run:
     keys: List[str] = field(default_factory=list)
     _conn: Optional[sqlite3.Connection] = None
     share_warning: Optional[str] = None
+    _agent_reads: Optional[List[AgentRead]] = None
 
     @property
     def now(self) -> datetime:
@@ -338,6 +360,61 @@ class Run:
 
         return view
 
+    # ------------------------------------------------ agent sources (this Mac only, never in a report)
+
+    def agent_reads(self) -> List[AgentRead]:
+        if self._agent_reads is None:
+            reads = []
+            for entry in self.cfg.agent_sources:
+                try:
+                    reads.append(AgentRead(entry, agent_export.read(entry["path"]), None))
+                except agent_export.AgentExportError as e:
+                    houselog.log("error", "agent source not read", label=entry["label"], path=entry["path"],
+                                 kind=e.kind, why=e.text)
+                    reads.append(AgentRead(entry, None, e))
+            self._agent_reads = reads
+        return self._agent_reads
+
+    def agent_shares(self, blocks: List[dict], reports) -> List[Tuple[AgentRead, dict, dict, agent_share.AgentShare]]:
+        sh = _module("ju.share")
+        now = self.now
+        me = (config.user_name(self.cfg), self.cfg.install_id)
+        windows: Dict[str, List[dict]] = {}
+        out = []
+        for read in self.agent_reads():
+            if read.export is None:
+                continue
+            for block in blocks:
+                uuid = block["uuid"]
+                for m in block["meters"]:
+                    if uuid is None or m["id"] not in agent_share.SHARE_METERS or m["resets_at"] is None:
+                        continue
+                    meter = Meter(m["id"], m["name"], m["pct"], timeutil.parse_iso(m["resets_at"]), m["period_s"])
+                    try:
+                        if uuid not in windows:
+                            windows[uuid] = self.own_windows(uuid)
+                        reporters = sh.period_spend(meter, uuid, windows[uuid], reports or [], now, me=me)
+                        found = agent_share.meter_share(meter, uuid, read.export, reporters, self.pricing(), now)
+                    except Exception as e:
+                        houselog.log("error", "agent share not computed", label=read.label, meter=meter.id,
+                                     error=str(e), trace=traceback.format_exc())
+                        continue
+                    if found is not None:
+                        out.append((read, block, m, found))
+        return out
+
+    def agents_view(self, reports) -> feed.AgentsFn:
+        def view(blocks: List[dict]) -> dict:
+            sources = [{"id": r.id, "label": r.label,
+                        "generated": None if r.export is None else timeutil.iso(r.export.generated),
+                        "error": None if r.error is None else {"kind": r.error.kind, "text": r.error.text}}
+                       for r in self.agent_reads()]
+            shares = [{"source": r.id, "account": b["key"], "meter": m["id"], "points": s.points, "usd": s.usd,
+                       "total_usd": s.total_usd, "as_of": timeutil.iso(s.as_of)}
+                      for r, b, m, s in self.agent_shares(blocks, reports)]
+            return feed.agents_block(sources, shares)
+        return view
+
     # ------------------------------------------------ D1 adapter (dashboard page)
 
     def dashboard_path(self) -> Path:
@@ -376,16 +453,21 @@ def _account_feed(run: Run, refresh: gate.RefreshResult, reports=None) -> dict:
     return {"accounts": blocks}
 
 
+def _read_reports(run: Run, refresh: gate.RefreshResult, command: str):
+    if not run.cfg.reports_dir:
+        return None
+    try:
+        return run.share(refresh, write=False)[0]
+    except Exception as e:
+        houselog.log("error", f"{command}: shared reports not read", error=str(e), trace=traceback.format_exc())
+        print(f"Shared reports not read: {e or type(e).__name__}", file=sys.stderr)
+        return None
+
+
 def cmd_live(run: Run) -> int:
     run.prepare()
     refresh = run.refresh(manual=run.args.force)
-    reports = None
-    if run.cfg.reports_dir:
-        try:
-            reports = run.share(refresh, write=False)[0]
-        except Exception as e:     # a peer's file never hides this Mac's own meters (review-security 3)
-            houselog.log("error", "live: shared reports not read", error=str(e), trace=traceback.format_exc())
-            print(f"Shared reports not read: {e or type(e).__name__}", file=sys.stderr)
+    reports = _read_reports(run, refresh, "live")
     cli_report.print_live(_account_feed(run, refresh, reports), run.now)
     if run.args.raw:
         print(json.dumps({k: a.data for k, a in sorted(refresh.live.accounts.items())}, indent=1))
@@ -417,6 +499,7 @@ def cmd_menu_json(run: Run) -> int:
     out = feed.build_feed(cfg=run.cfg, refresh=refresh, conn=run.conn(), pricing=run.pricing(), now=run.now,
                           version=version(), statusline_view=run.statusline_view(),
                           split_view=run.split_view(reports) if reports is not None else (lambda m, u, n: feed.NO_SPLIT),
+                          agents_view=run.agents_view(reports),
                           people=people, notes=notes, share=share, dashboard=dashboard)
     sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
     return 0
@@ -570,6 +653,72 @@ def cmd_statusline(run: Run) -> int:
     return 0
 
 
+def _tilde(path: str) -> str:
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+
+
+def _agents_add(run: Run) -> int:
+    path = Path(os.path.abspath(os.path.expanduser(run.args.path)))
+    cfg = ConfigStore.load(run.state)
+    if cfg.reports_dir and path.resolve().is_relative_to(Path(os.path.expanduser(cfg.reports_dir)).resolve()):
+        raise ConfigError(f"{path} is inside the shared reports folder; an agent export must stay on this Mac only")
+    try:
+        export = agent_export.read(path)
+    except agent_export.AgentExportError as e:
+        raise ConfigError(f"{path}: {e.text}") from None
+    with ConfigStore.edit(run.state) as cfg:
+        kept = [s for s in cfg.agent_sources if s["path"] != str(path)]
+        cfg.agent_sources = kept + [{"path": str(path), "label": export.label}]
+    print(f"agent source added: {export.label}  {_tilde(str(path))}")
+    return 0
+
+
+def _agents_remove(run: Run) -> int:
+    path = str(Path(os.path.abspath(os.path.expanduser(run.args.path))))
+    with ConfigStore.edit(run.state) as cfg:
+        if all(s["path"] != path for s in cfg.agent_sources):
+            raise ConfigError(f"{path} is not an agent source")
+        cfg.agent_sources = [s for s in cfg.agent_sources if s["path"] != path]
+    print(f"agent source removed: {_tilde(path)}")
+    return 0
+
+
+def _agents_status(run: Run) -> int:
+    run.prepare()
+    if not run.cfg.agent_sources:
+        print("no agent sources; `jusage agents add <path>` adds one")
+        return 0
+    run.scan()
+    refresh = run.refresh(manual=False)
+    reports = _read_reports(run, refresh, "agents")
+    blocks = _account_feed(run, refresh, reports)["accounts"]
+    shares = run.agent_shares(blocks, reports)
+    uuids = {b["uuid"] for b in blocks}
+    now = run.now
+    for read in run.agent_reads():
+        where = _tilde(read.entry["path"])
+        if read.export is None:
+            print(f"{read.label}  {where}  not read ({read.error.kind}): {read.error.text}")
+            continue
+        unmatched = sum(1 for s in read.export.spans if s.account not in uuids)
+        print(f"{read.label}  {where}  read {doctor.ago((now - read.export.generated).total_seconds())}  "
+              f"{len(read.export.spans)} spans ({unmatched} unmatched)")
+        for r, b, m, s in shares:
+            if r is read:
+                print(f"  #{b['number']} {m['name']:<8} {s.points:.1f} points  ${s.usd:,.2f} of ${s.total_usd:,.2f} API-rate")
+    return 0
+
+
+def cmd_agents(run: Run) -> int:
+    action = run.args.action
+    if action == "add":
+        return _agents_add(run)
+    if action == "remove":
+        return _agents_remove(run)
+    return _agents_status(run)
+
+
 def cmd_config(run: Run) -> int:
     a = run.args
     if a.action == "get":
@@ -601,7 +750,7 @@ def cmd_config(run: Run) -> int:
 
 COMMANDS = {"scan": cmd_scan, "live": cmd_live, "menu-json": cmd_menu_json, "report": cmd_report,
             "set-user": cmd_set_user, "share": cmd_share, "dashboard": cmd_dashboard, "update": cmd_update,
-            "doctor": cmd_doctor, "statusline": cmd_statusline, "config": cmd_config}
+            "doctor": cmd_doctor, "statusline": cmd_statusline, "config": cmd_config, "agents": cmd_agents}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -614,7 +763,7 @@ def parser() -> argparse.ArgumentParser:
     lv = sub.add_parser("live", help="Claude's own meters for every account on this Mac")
     lv.add_argument("--raw", action="store_true", help="also print the stored replies")
     lv.add_argument("--force", action="store_true", help="read now (a manual refresh: Retry-After still wins)")
-    mj = sub.add_parser("menu-json", help="the app's feed (schema 2) on stdout")
+    mj = sub.add_parser("menu-json", help="the app's feed (schema 3) on stdout")
     mj.add_argument("--force", action="store_true", help="a manual refresh")
     r = sub.add_parser("report", help="usage tables")
     r.add_argument("--by", default="day", choices=["day", "model", "account", "project", "blocks"])
@@ -641,6 +790,12 @@ def parser() -> argparse.ArgumentParser:
     sl.add_argument("action", choices=["on", "off", "status"])
     sl.add_argument("--folder", help="one config folder")
     sl.add_argument("--all", action="store_true", help="every folder (off: every folder that is on)")
+    ag = sub.add_parser("agents", help="agent sources: how much of each meter your agents used")
+    asub = ag.add_subparsers(dest="action", parser_class=_Parser)
+    aa = asub.add_parser("add", help="read an agent export file and remember it as a source")
+    aa.add_argument("path")
+    ar = asub.add_parser("remove", help="forget a source")
+    ar.add_argument("path")
     c = sub.add_parser("config", help="engine settings")
     csub = c.add_subparsers(dest="action", parser_class=_Parser)
     g = csub.add_parser("get", help="print config.json, or one key")
@@ -666,7 +821,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if args.cmd is None:
             raise UsageError("jusage: give a command (scan, live, menu-json, report, share, dashboard, update, "
-                             "doctor, statusline, config, set-user) or --help")
+                             "doctor, statusline, config, agents, set-user) or --help")
         if args.cmd == "config" and args.action is None:
             raise UsageError("jusage config: give get, read-every or python")
     except UsageError as e:

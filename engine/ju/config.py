@@ -64,6 +64,13 @@ def _check_accounts(v):
     return None
 
 
+def _check_agent_sources(v):
+    ok = isinstance(v, list) and all(
+        isinstance(x, dict) and set(x) == {"path", "label"} and isinstance(x["path"], str) and x["path"]
+        and isinstance(x["label"], str) for x in v)
+    return None if ok else "must be a list of {path, label}"
+
+
 _KEYS = {
     "user": (lambda: None, _check_str_or_none),
     "reports_dir": (lambda: None, _check_str_or_none),
@@ -76,6 +83,7 @@ _KEYS = {
     "identities": (dict, _check_dict),
     "accounts": (dict, _check_accounts),
     "statusline": (dict, _check_dict),
+    "agent_sources": (list, _check_agent_sources),
 }
 
 

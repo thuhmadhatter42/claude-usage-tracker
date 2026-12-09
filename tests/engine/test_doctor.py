@@ -56,6 +56,32 @@ class DoctorCase(unittest.TestCase):
         self.assertEqual(self.asked, self.services[:2])
         self.assertEqual(self.refused, [])
 
+    def test_one_line_per_agent_source_ok_and_each_error_kind(self):
+        from ju import agent_export
+        good = support.load_fixture("agent-export-v1.json")
+        good["generated"] = timeutil.iso(timeutil.now() - timedelta(minutes=3))
+        p_ok, p_ver, p_bad, p_junk, p_gone = (self.h.home / n for n in ("ok.json", "v2.json", "bad.json", "junk.json", "gone.json"))
+        p_ok.write_text(json.dumps(good))
+        p_ver.write_text(json.dumps(dict(good, version=2)))
+        p_bad.write_text(json.dumps(dict(good, label="")))
+        p_junk.write_text("{nope")
+        entries = [{"path": str(p), "label": f"L{i}"} for i, p in enumerate((p_ok, p_ver, p_bad, p_junk, p_gone))]
+        with ConfigStore.edit(self.h.state) as cfg:
+            cfg.agent_sources = entries
+        lines = self.run_doctor({self.services[0]: login_blob()})
+        got = [l for l in lines if l.startswith("agent source")]
+        self.assertEqual(len(got), 5, got)
+        self.assertIn(f"L0  {p_ok}  OK, generated 3m ago, 2 spans", got[0])
+        self.assertIn("version:", got[1])
+        self.assertIn("bad_format: label", got[2])
+        self.assertIn("unreadable:", got[3])
+        self.assertIn("missing:", got[4])
+        self.assertTrue(lines[-1].startswith("OK "), lines[-1])
+
+    def test_no_agent_source_no_line(self):
+        lines = self.run_doctor({self.services[0]: login_blob()})
+        self.assertEqual([l for l in lines if "agent source" in l], [])
+
     def test_never_prints_token(self):
         lines = self.run_doctor({self.services[0]: login_blob()})
         self.assertNotIn(TOKEN, "\n".join(lines))

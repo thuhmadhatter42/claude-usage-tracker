@@ -1,4 +1,4 @@
-"""E21 feed: build_feed gives the exact §1.7 shape (tests/fixtures/feed-v2.json), accounts by
+"""E21 feed: build_feed gives the exact §1.7 shape (tests/fixtures/feed-v3.json), accounts by
 number, every time with an offset, a meter's source and disagreement, and nothing filtered."""
 import json
 import re
@@ -16,7 +16,7 @@ from ju.live_store import AccountLive, ErrorInfo, Live
 PST = timezone(timedelta(hours=-8))
 NOW = datetime(2026, 11, 26, 21, 40, tzinfo=PST)
 REPLY = support.load_fixture("reply-limits.json")
-GOLDEN = support.load_fixture("feed-v2.json")
+GOLDEN = support.load_fixture("feed-v3.json")
 
 
 def write_identity(folder, email, uuid):
@@ -59,7 +59,8 @@ class Scenario:
     def build(self, blocks, **kw):
         args = dict(cfg=self.cfg, refresh=self.refresh(blocks), conn=self.conn, pricing=self.pricing,
                     now=NOW, version="0.2.0", statusline_view=lambda b, others, now: feed.NO_CAPTURE,
-                    split_view=lambda m, uuid, now: feed.NO_SPLIT, people=[], notes=[],
+                    split_view=lambda m, uuid, now: feed.NO_SPLIT, agents_view=lambda blocks: feed.agents_block([], []),
+                    people=[], notes=[],
                     share={"written_at": None, "error": None}, dashboard=None)
         args.update(kw)
         return feed.build_feed(**args)
@@ -110,7 +111,7 @@ class GoldenShape(unittest.TestCase):
         json.dumps(f)                                   # JSON only, nothing exotic
         golden = dict(GOLDEN)
         same_shape(self, f, golden)
-        self.assertEqual(f["schema"], 2)
+        self.assertEqual(f["schema"], 3)
         self.assertEqual(f["rules"], {"stale_after_s": 900, "red_at": 97.0, "warmup_e": 0.03, "read_every_s": 60})
         self.assertEqual(f["me"], {"user": "Sam", "install_id": "a1b2"})
         acct = f["accounts"][0]
@@ -128,6 +129,38 @@ class GoldenShape(unittest.TestCase):
         self.assertEqual(session["pace"]["landing"], 74.0)
         self.assertEqual(session["pace"]["state"], "green")
         self.assertIsNone(session["pace"]["runs_out"])
+
+
+class Agents(unittest.TestCase):
+    def test_the_view_is_handed_the_finished_account_blocks_and_its_block_lands_under_agents(self):
+        s = Scenario(self)
+        seen = []
+        sources = [{"id": "1a2b3c4d", "label": "L", "generated": None, "error": None}]
+        shares = [{"source": "1a2b3c4d", "account": s.k1, "meter": "weekly", "points": 1.5, "usd": 2.0,
+                   "total_usd": 100.0, "as_of": timeutil.iso(NOW)}]
+
+        def view(blocks):
+            seen.append(blocks)
+            return feed.agents_block(sources, shares)
+        f = s.build([s.block(s.k1, fresh(), "u-1")], agents_view=view)
+        self.assertEqual(f["agents"], {"sources": sources, "shares": shares})
+        self.assertIs(seen[0], f["accounts"])
+        self.assertEqual(list(f).index("agents"), list(f).index("people") + 1)
+
+    def test_no_sources_is_an_empty_section(self):
+        s = Scenario(self)
+        f = s.build([s.block(s.k1, fresh(), "u-1")])
+        self.assertEqual(f["agents"], {"sources": [], "shares": []})
+
+    def test_account_blocks_do_not_depend_on_the_agents_view(self):
+        s = Scenario(self)
+        blocks = [s.block(s.k1, fresh(), "u-1")]
+        plain = s.build(blocks)["accounts"]
+        with_agents = s.build(blocks, agents_view=lambda b: feed.agents_block(
+            [{"id": "x", "label": "L", "generated": None, "error": None}],
+            [{"source": "x", "account": s.k1, "meter": "weekly", "points": 9.0, "usd": 1.0, "total_usd": 2.0,
+              "as_of": timeutil.iso(NOW)}]))["accounts"]
+        self.assertEqual(json.dumps(plain, sort_keys=True), json.dumps(with_agents, sort_keys=True))
 
 
 class Order(unittest.TestCase):
