@@ -255,6 +255,34 @@ class StatuslinePrimary(Base):
         self.assertEqual([m["source"] for m in json.loads(out)["accounts"][0]["meters"]], ["service", "service"])
         self.assertEqual(json.loads(out)["accounts"][0]["meters"][0]["pct"], 37.0)
 
+    def test_capture_landing_during_the_run_is_judged_by_the_clock_at_judging(self):
+        import time
+        from ju import feed, gate
+        self.backup_on()
+        self.statusline()
+        real_lock = gate.fetch_lock
+
+        def slow_lock(state):
+            time.sleep(1.1)
+            self.capture(0)
+            return real_lock(state)
+
+        with mock.patch.object(gate, "fetch_lock", slow_lock):
+            seen = []
+            judge = sys.modules["ju.statusline"].backup_reading
+
+            def spy(acc, cap, others, now, key=None, primary=False):
+                seen.append((now, timeutil.parse_iso(cap["captured_at"])))
+                return judge(acc, cap, others, now, key=key, primary=primary)
+
+            sys.modules["ju.statusline"].backup_reading = spy
+            with support.FakeUsageServer([(200, {}, reply())]) as srv:
+                rc, out, err = self.main("menu-json", url=srv.url)
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(seen)
+        for now, at in seen:
+            self.assertGreaterEqual(now, at)
+
     def test_backup_off_unchanged(self):
         self.backup_on(False)
         self.statusline()

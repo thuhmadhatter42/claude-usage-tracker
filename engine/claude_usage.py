@@ -97,19 +97,19 @@ def _module(name: str):
 
 @dataclass
 class Run:
-    """One command's context. `prepare()` is the start order every data command shares."""
     state: Path
     env: Dict[str, str]
     args: argparse.Namespace
-    now: datetime = field(default_factory=timeutil.now)
     cfg: object = None
     keys: List[str] = field(default_factory=list)
     _conn: Optional[sqlite3.Connection] = None
-    share_warning: Optional[str] = None       # the 0.1.x-shaped copy was not written (the full report was)
+    share_warning: Optional[str] = None
+
+    @property
+    def now(self) -> datetime:
+        return timeutil.now()
 
     def prepare(self, edit: Optional[Callable] = None) -> None:
-        """Config edit (install id once, RULING 12; folders, numbers, identities, spellings; plus the
-        command's own `edit(cfg)`), then a frozen snapshot and the folder keys in account order."""
         with ConfigStore.edit(self.state) as cfg:
             config.install_id(cfg)
             keys = [accounts.folder_key(p) for p in accounts.discover_folders(self.env, cfg)]
@@ -169,18 +169,11 @@ class Run:
             log=houselog.log)
 
     def refresh(self, manual: bool) -> gate.RefreshResult:
-        """RULING 28: with the status-line backup on, accepted captures land first, so the gate
-        reads the endpoint only for accounts that had none within the cadence. A manual refresh
-        reads the endpoint."""
         if not manual:
             self.apply_captures()
         return gate.refresh(self.state, self.keys, manual=manual, deps=self.deps())
 
     def apply_captures(self) -> List[str]:
-        """For each folder whose backup is on: a capture newer than the stored reading that E15's
-        `backup_reading(acc, cap, others, now, key=)` accepts becomes that folder's reading in
-        live.json (source "statusline") and in meter_log. Done under the gate's fetch lock, so it
-        is one more write through the gate's door. Rejected captures are logged and never count."""
         on = [k for k in self.keys if k in _statusline_enabled(self.cfg)]
         if not on:
             return []
@@ -217,7 +210,7 @@ class Run:
                 for key, reading in accepted:
                     log_meters(self.conn(), key, reading)
         finally:
-            os.close(fd)                      # closing the descriptor releases the flock
+            os.close(fd)
         return [k for k, _ in accepted]
 
     # ------------------------------------------------ E15 adapter (status-line capture)
