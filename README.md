@@ -184,6 +184,22 @@ the percentage: how Anthropic weights the percentage is nobody's to guess. Someo
 jusage whose report cannot be lined up shows as `not reported yet (update jusage)` rather than being
 counted as zero. Each session's share of the week is shown too: "This session: 4% of the week".
 
+## Agent sources (this Mac only)
+
+If agents of your own (scripts, bots, background sessions) call Claude on your accounts, jusage can show how much of each meter they used: a line like `~12% My agents` under Session and Weekly, and `Weekly 44% · ~12% My agents` in the menu bar hover. It means that 12 of the meter's 44 points came from them.
+
+An agent system opts in by writing one file in the format in `docs/agent-export.md` (no titles, prompts or paths, only token counts per call). Then:
+
+```
+jusage agents add ~/path/to/export.json      read it, refuse anything off-format, remember it
+jusage agents                                each source, its age, and the points it holds per meter
+jusage agents remove ~/path/to/export.json
+```
+
+The share is a share of API-rate spend, like the split above: the agents' dollars in the meter's period divided by all of the account's dollars in it (every Mac that reports, plus whatever the agents spent that the shared reports do not hold yet), times the meter's percentage. It is an estimate, so it always shows with `~`, and under 1 point it shows `<1%`. It greys when the file is 15 minutes old or more. A missing or unreadable file shows one banner and `jusage doctor` names the reason.
+
+It is never written into a shared report, its `.json` copy or the dashboard, and `jusage agents add` refuses a file inside the shared reports folder. Only a Mac where you ran `jusage agents add` shows it; Settings > Show has an "Agent usage" switch once a source exists.
+
 ## Themes and what's on screen
 
 `engine/themes.json` holds the themes (System, Paper, Graphite, Console, Midnight, Sand, Mono) for both the
