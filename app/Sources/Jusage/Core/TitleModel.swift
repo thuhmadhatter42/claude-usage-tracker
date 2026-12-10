@@ -39,11 +39,10 @@ enum TitleModel {
         let accounts = feed.accounts
             .filter { settings.isAccountShown($0.key) }
             .sorted { $0.number < $1.number }
-        return accounts.map { item(for: $0, meterId: meterId, feed: feed, settings: settings, now: now, hour12: hour12, timeZone: timeZone) }
+        return accounts.map { item(for: $0, meterId: meterId, feed: feed, settings: settings, now: now) }
     }
 
-    private static func item(for a: Feed.Account, meterId: String, feed: Feed, settings: AppSettings, now: Date,
-                             hour12: Bool, timeZone: TimeZone) -> TitleItem {
+    private static func item(for a: Feed.Account, meterId: String, feed: Feed, settings: AppSettings, now: Date) -> TitleItem {
         let tag: String? = settings.menuBarLabels ? (settings.menuBarTags[a.key] ?? String(a.number)) : nil
         guard let m = a.meters.first(where: { $0.id == meterId }) else {
             return TitleItem(text: missing, tag: tag, colour: nil, stale: false,
@@ -53,31 +52,25 @@ enum TitleModel {
         let stale = fresh.isStale
 
         var colour: PaceState? = nil
-        var colourFrom: Feed.Meter? = nil
         if !stale {
             if settings.colourByWorstMeter {
-                // Worst of this account's meters that are fresh and carry a colour (stale ones never count).
                 let worst = a.meters
                     .filter { !feed.freshness(of: $0, in: a, now: now).isStale }
-                    .compactMap { meter in meter.pace.state.map { (meter, $0) } }
-                    .max { $0.1 < $1.1 }
-                colour = worst?.1
-                if let w = worst?.0, w.id != m.id { colourFrom = w }
+                    .compactMap { $0.pace.state }
+                    .max()
+                colour = worst
             } else {
                 colour = m.pace.state
             }
         }
 
-        var lines = [a.identity]
-        let resets = m.resetsAt.map { " · resets \(Fmt.clock($0, now: now, hour12: hour12, timeZone: timeZone))" } ?? ""
         let resetPassed = (m.resetsAt.map { $0 <= now } ?? false) || m.pace.resetDue
-        let agent = !resetPassed && settings.isSectionShown(.agents)
-            ? feed.agentLines(account: a, meter: m).compactMap { Fmt.agentShare(points: $0.points, label: $0.label) }.map { " · \($0)" }.joined()
-            : ""
-        lines.append("\(m.name) \(pctText(m.pct))\(agent)\(resets) · from \(MeterRowModel.sourceName(m.source)) · read \(Fmt.age(now.timeIntervalSince(m.readAt)))")
-        if let from = colourFrom { lines.append("Colour from \(from.name)") }
-        if let why = fresh.hover(readAt: m.readAt, now: now, hour12: hour12, timeZone: timeZone) { lines.append(why) }
-        return TitleItem(text: pctText(m.pct), tag: tag, colour: colour, stale: stale, hover: lines.joined(separator: "\n"))
+        let shares = !resetPassed && settings.isSectionShown(.agents)
+            ? feed.agentLines(account: a, meter: m).compactMap { Fmt.agentShare(points: $0.points, label: $0.label) }
+            : []
+        var hover = (["\(m.name) \(pctText(m.pct))"] + shares).joined(separator: " \u{00B7} ")
+        if stale { hover += "\n" + Fmt.lastRead(now.timeIntervalSince(m.readAt)) }
+        return TitleItem(text: pctText(m.pct), tag: tag, colour: colour, stale: stale, hover: hover)
     }
 
     /// The whole percent shown everywhere (title, rows, notifications, VoiceOver): floored, never rounded, so it

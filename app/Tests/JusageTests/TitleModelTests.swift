@@ -27,7 +27,7 @@ final class TitleModelTests: XCTestCase {
         }
         let items = make(f)
         XCTAssertEqual(items.map(\.text), ["37%", "98%"])
-        XCTAssertTrue(items[0].hover.hasPrefix("zzz@example.com"))
+        XCTAssertEqual(items[0].hover, "Session 37%")
     }
 
     func testTagsOnOff() throws {
@@ -46,7 +46,7 @@ final class TitleModelTests: XCTestCase {
         XCTAssertEqual(items.map(\.stale), [false, true])
         XCTAssertEqual(items[0].colour, .green)
         XCTAssertNil(items[1].colour, "a grey number carries no pace colour")
-        XCTAssertTrue(items[1].hover.contains("Updated 28 min ago (21:12). Anthropic is rate-limiting usage reads."))
+        XCTAssertEqual(items[1].hover, "Session 98%\nLast read 28 min ago")
     }
 
     func testResetPassedGreys() throws {
@@ -64,17 +64,23 @@ final class TitleModelTests: XCTestCase {
         XCTAssertEqual(make(f, s)[0].text, "37%", "the text still shows the chosen meter")
     }
 
-    /// Review 12: the hover uses the panel's wording for the source and says which meter set the colour.
-    func testHoverNamesTheSourceAndTheMeterThatSetTheColour() throws {
+    func testFreshHoverIsOneLineAndGreyAddsLastRead() throws {
+        let f = try Fixture.feed()
+        let items = make(f)
+        XCTAssertEqual(items[0].hover.split(separator: "\n").count, 1, items[0].hover)
+        XCTAssertEqual(items[0].hover, "Session 37%")
+        XCTAssertEqual(items[1].hover.split(separator: "\n").map(String.init), ["Session 98%", "Last read 28 min ago"])
+    }
+
+    func testHoverNeverNamesTheColourSourceOrTheReadAge() throws {
         let f = try Fixture.feed()
         var s = AppSettings()
-        let plain = make(f, s)[0].hover
-        XCTAssertTrue(plain.contains("from Anthropic"), plain)
-        XCTAssertFalse(plain.contains("service"), "no raw source code: \(plain)")
-        XCTAssertFalse(plain.contains("Colour from"), "nothing to add when the shown meter sets the colour")
         s.colourByWorstMeter = true
-        let worst = make(f, s)[0].hover
-        XCTAssertTrue(worst.contains("Colour from Weekly") || worst.contains("Colour from \(f.accounts[0].meters[1].name)"), worst)
+        let hover = make(f, s)[0].hover
+        XCTAssertEqual(hover, "Session 37%")
+        for gone in ["Colour from", "from Anthropic", "resets", "read ", "@"] {
+            XCTAssertFalse(hover.contains(gone), hover)
+        }
     }
 
     func testWorstMeterIgnoresStaleMeters() throws {
@@ -148,8 +154,8 @@ final class TitleModelTests: XCTestCase {
         s.menuBarMode = .meter("weekly")
         let f = try Fixture.feed()
         let lines = make(f, s)[0].hover.split(separator: "\n").map(String.init)
-        XCTAssertEqual(lines.count, 2, "the other lines are unchanged")
-        XCTAssertTrue(lines[1].hasPrefix("Weekly 52% \u{00B7} ~12% My agents \u{00B7} resets "), lines[1])
+        XCTAssertEqual(lines.count, 1, "a fresh meter is one line")
+        XCTAssertEqual(lines[0], "Weekly 52% \u{00B7} ~12% My agents", lines[0])
         s.hiddenSections = [.agents]
         XCTAssertFalse(make(f, s)[0].hover.contains("My agents"))
         let session = make(f, AppSettings())[0].hover

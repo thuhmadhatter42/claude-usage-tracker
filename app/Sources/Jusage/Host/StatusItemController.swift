@@ -63,7 +63,7 @@ enum TitleRender {
 
     static func length(of title: NSAttributedString) -> CGFloat { ceil(title.size().width) + 2 * padding }
 
-    static func tooltip(_ items: [TitleItem]) -> String { items.map(\.hover).joined(separator: "\n\n") }
+    static func tooltip(_ items: [TitleItem]) -> String { items.map(\.hover).joined(separator: "\n") }
 }
 
 @MainActor

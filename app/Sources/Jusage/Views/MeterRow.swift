@@ -77,7 +77,7 @@ struct MeterRowModel: Equatable, Identifiable {
         }
         hover += shown.map(\.text)
         hover += agentOld.map { "\($0.line.label) read \(Fmt.age(time.age(of: $0.line.asOf)))" }
-        if fresh.isStale { hover.append("Last read \(Fmt.age(time.age(of: m.readAt)))") }
+        if fresh.isStale { hover.append(Fmt.lastRead(time.age(of: m.readAt))) }
 
         let stateWord: String
         switch tone {

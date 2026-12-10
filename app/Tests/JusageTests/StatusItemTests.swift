@@ -41,9 +41,9 @@ final class StatusItemTests: XCTestCase {
     }
 
     let items = [
-        TitleItem(text: "37%", tag: "1", colour: .green, stale: false, hover: "a@x\nSession 37%"),
-        TitleItem(text: "98%", tag: "2", colour: .red, stale: false, hover: "b@x\nSession 98%"),
-        TitleItem(text: "12%", tag: nil, colour: .amber, stale: true, hover: "c@x\nSession 12%"),
+        TitleItem(text: "37%", tag: "1", colour: .green, stale: false, hover: "Session 37%"),
+        TitleItem(text: "98%", tag: "2", colour: .red, stale: false, hover: "Session 98%"),
+        TitleItem(text: "12%", tag: nil, colour: .amber, stale: true, hover: "Session 12%\nLast read 20 min ago"),
     ]
 
     // MARK: SCORE-named tests
@@ -60,6 +60,12 @@ final class StatusItemTests: XCTestCase {
         let q = menu.items.first { $0.title == "Quit jusage" }!
         _ = (q.target as AnyObject).perform(q.action, with: q)
         XCTAssertEqual(quit, 1, "Quit is the host's own action")
+    }
+
+    func testTwoAccountsGiveTwoTooltipLinesInNumberOrder() throws {
+        let titles = TitleModel.make(feed: try Fixture.feed(), settings: AppSettings(), now: Fixture.now)
+        XCTAssertEqual(TitleRender.tooltip(titles), "Session 37%\nSession 98%\nLast read 28 min ago")
+        XCTAssertEqual(TitleRender.tooltip([titles[0], titles[0]]).split(separator: "\n").count, 2)
     }
 
     func testRecreateWhenOffScreen() {
@@ -83,7 +89,7 @@ final class StatusItemTests: XCTestCase {
         c.render(items)
         let slot = maker.made[0]
         XCTAssertEqual(slot.title?.string, "1 37%  2 98%  12%")
-        XCTAssertEqual(slot.tooltip, "a@x\nSession 37%\n\nb@x\nSession 98%\n\nc@x\nSession 12%")
+        XCTAssertEqual(slot.tooltip, "Session 37%\nSession 98%\nSession 12%\nLast read 20 min ago")
         XCTAssertGreaterThan(slot.length, 0)
     }
 

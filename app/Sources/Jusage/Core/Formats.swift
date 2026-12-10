@@ -44,6 +44,8 @@ enum Fmt {
         return countdown(TimeInterval(s)) + " ago"
     }
 
+    static func lastRead(_ age: TimeInterval) -> String { "Last read \(self.age(age))" }
+
     /// The Mac's 12/24-hour setting (the "j" skeleton follows the user's override as well as the locale).
     static var systemHour12: Bool {
         (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: Locale.current) ?? "").contains("a")
