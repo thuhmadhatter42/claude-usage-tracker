@@ -78,7 +78,7 @@ class Page(unittest.TestCase):
         reps = [report(gen_ago_s=3600), report(user="Lee", install_id="c3d4", gen_ago_s=7200)]
         later = NOW.replace(hour=23, minute=59)
         h = page.render(reps, [], "0.2.0", later, RULES)
-        self.assertIn("Claude usage · jusage 0.2.0 · data as of", h)
+        self.assertIn("Claude usage<small>jusage 0.2.0 · data as of", h)
         self.assertIn('datetime="%s"' % at(seconds=-3600), h)
         data_time = timeutil.parse_iso(at(seconds=-3600))
         self.assertIn(">%s<" % formats.clock(data_time, later, True), h)   # never the build time

@@ -8,19 +8,20 @@ from ju.dash import meters
 from tests.engine.test_dash_fixtures import NOW, RULES, at, meter
 
 
-def segs(html, cls):
-    return len(re.findall(r'<i class="%s"></i>' % cls, html))
+def width(html, cls):
+    m = re.search(r'<i class="%s" style="width:([0-9.]+)%%"></i>' % cls, html)
+    return float(m.group(1)) if m else None
 
 
 class Meters(unittest.TestCase):
     def test_colour_by_state_not_position(self):
         h = meters.meter_html(meter(pct=95.0, state="green", landing=96.0), NOW, RULES)
         self.assertIn('data-state="green"', h)
-        self.assertEqual(segs(h, "u"), 23)            # round(95% of 24)
+        self.assertEqual(width(h, "u"), 95.0)
         self.assertNotRegex(h, r'class="[^"]*\b(w|h|hot|warn)\b')
         h = meters.meter_html(meter(pct=10.0, state="amber", landing=20.0, e=0.05), NOW, RULES)
         self.assertIn('data-state="amber"', h)
-        self.assertEqual(segs(h, "u"), 2)
+        self.assertEqual(width(h, "u"), 10.0)
 
     def test_state_from_a_report_cannot_break_the_attribute(self):
         """Review-security 1: pace.state comes from another Mac's report. Only green, amber and red
@@ -32,20 +33,26 @@ class Meters(unittest.TestCase):
         for st in ("green", "amber", "red"):
             self.assertIn(f'data-state="{st}"', meters.meter_html(meter(state=st), NOW, RULES))
 
-    def test_twenty_four_segments(self):
-        h = meters.meter_html(meter(pct=25.0, landing=50.0), NOW, RULES)
-        self.assertEqual(segs(h, "u") + segs(h, "f") + segs(h, ""), 24)
+    def test_one_continuous_bar(self):
+        h = meters.meter_html(meter(pct=125.0, landing=150.0), NOW, RULES)
+        self.assertEqual(width(h, "u"), 100.0)
+        self.assertEqual(width(h, "f"), 100.0)
+        self.assertEqual(h.count("<i "), 2)
+
+    def test_zero_meter_has_no_pace_line(self):
+        h = meters.meter_html(meter(pct=0.0, landing=0.0, words="On pace: about 0% by the reset."), NOW, RULES)
+        self.assertNotIn("On pace", h)
 
     def test_forecast_dim_to_landing_and_white_line_at_e(self):
         h = meters.meter_html(meter(pct=25.0, landing=50.0, e=0.5), NOW, RULES)
-        self.assertEqual(segs(h, "u"), 6)
-        self.assertEqual(segs(h, "f"), 6)
+        self.assertEqual(width(h, "u"), 25.0)
+        self.assertEqual(width(h, "f"), 50.0)
         self.assertIn('class="tick" style="left:50.0%"', h)
 
     def test_no_forecast_no_dim(self):
         h = meters.meter_html(meter(pct=2.0, landing=None, forecast=False, e=0.01,
                                     words="Too early to forecast"), NOW, RULES)
-        self.assertEqual(segs(h, "f"), 0)
+        self.assertEqual(width(h, "f"), 2.0)
         self.assertIn("Too early to forecast", h)
 
     def test_reset_due_text(self):

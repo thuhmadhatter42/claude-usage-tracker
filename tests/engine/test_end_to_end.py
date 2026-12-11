@@ -350,7 +350,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(f"data-k='person:{install}'", html)                 # this Mac's own report is on the page
         self.assertIn("<b>Sam</b>", html)
         self.assertIn("data-k='acct:u-1'", html)                          # plan meters grouped by uuid
-        self.assertIn("<b>sam@example.com</b>", html)
+        self.assertIn("<span class='em'>sam@example.com</span>", html)
         self.assertIn("37%", html)
         self.assertIn(formats.tokens(1234 + 7), html)                     # today's tokens from the report's days
         self.assertNotIn("No reports yet", html)

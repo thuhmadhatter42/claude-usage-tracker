@@ -88,7 +88,7 @@ class Theme(unittest.TestCase):
     def test_hidden_and_narrow_grid_rules(self):
         text = DASH_CSS.read_text()
         self.assertIn("[hidden]{display:none!important}", text)
-        self.assertIn("minmax(min(100%,400px),1fr)", text)
+        self.assertIn("repeat(var(--cols,3),minmax(0,1fr))", text)
 
 
 if __name__ == "__main__":

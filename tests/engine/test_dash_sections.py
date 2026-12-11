@@ -142,5 +142,35 @@ class Sections(unittest.TestCase):
         self.assertIn("No reports yet", sections.today_panels(build([])))
 
 
+class Redesign(unittest.TestCase):
+    def test_hero_names_the_soonest_run_out(self):
+        live = {U1: account(meters=[meter("weekly", pct=96.0, runs_out=at(hours=3))]),
+                U2: account(uuid=U2, email="lee@example.com", number=2, meters=[meter("session", pct=50.0)])}
+        h = sections.hero(build([report(live=live)]))
+        self.assertIn("Account #1 (sam) hits its weekly limit at", h)
+
+    def test_hero_without_run_out_names_the_highest(self):
+        live = {U1: account(meters=[meter("weekly", pct=40.0)]),
+                U2: account(uuid=U2, email="lee@example.com", number=2, meters=[meter("session", pct=70.0)])}
+        self.assertIn("Account #2 (lee) is the highest: Session 70%", sections.hero(build([report(live=live)])))
+
+    def test_fixed_columns_align_across_accounts(self):
+        live = {U1: account(meters=[meter("weekly")]),
+                U2: account(uuid=U2, email="lee@example.com", number=2, meters=[meter("session"), meter("weekly")])}
+        h = sections.plan_meters(build([report(live=live)]))
+        self.assertEqual(h.count("--cols:2"), 2)
+        self.assertEqual(h.count("meter empty"), 1)
+
+    def test_empty_session_share_dropped(self):
+        ss = {"current": None, "last": 3.0, "median7": 2.0, "list": [], "as_of": at(seconds=-60)}
+        live = {U1: account(meters=[meter("weekly")], session_share=ss)}
+        self.assertNotIn("This session", sections.plan_meters(build([report(live=live)])))
+
+    def test_person_with_no_use_is_one_line(self):
+        h = sections.today_panels(build([report(), report(user="Lee", install_id="c3d4", days={})]))
+        self.assertIn("no use since", h)
+        self.assertEqual(h.count("tokens today"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

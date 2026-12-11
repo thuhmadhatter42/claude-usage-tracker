@@ -1,16 +1,3 @@
-"""D2: the page's sections. `DashModel.build` does the aggregation once; each section is one
-function `(model) -> str`, testable alone (R-136).
-
-Input: `share.Report` objects exactly as `share.load_reports` returns them (E20), and the people
-are E20's `share.people()` (RULING 35: one owner of "one person"; D2 only lays them out):
-  user, host, install_id, generated (aware datetime), legacy (no account ids: counted, never split),
-  accounts [{number, email, uuid}], live {uuid: feed §1.7 account block, key acct:<uuid>, folders []},
-  days {YYYY-MM-DD: {input, cache_5m, cache_1h, cache_read, output, calls, usd, unpriced,
-        models {model id: {<COLS>, tokens, calls, usd}}, accounts {uuid: {tokens, usd}},
-        projects {name: {tokens, usd}}}},
-  blocks {uuid: [{start, end, tokens, calls, usd}]}.
-Every time is compared as an instant (R-116); every number that can age carries `data-read-at` so the
-page script greys it on the reader's clock (R-52, R-121)."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -35,8 +22,6 @@ DOT = " \u00b7 "
 
 
 def clock_html(iso_text: str, now: datetime) -> str:
-    """A clock label: first paint in 24-hour on this Mac; the page script rewrites it to the
-    reader's 12/24-hour setting (R-112)."""
     return (f'<time data-clock="{esc(iso_text)}" datetime="{esc(iso_text)}">'
             f'{esc(formats.clock(parse_iso(iso_text), now, True))}</time>')
 
@@ -51,12 +36,11 @@ def _api(v: float) -> str:
 
 @dataclass
 class Person:
-    """How the page lays out one of E20's people: a stable key, a colour slot, the day parts."""
     of: share.Person
     slot: int = 0
 
     @property
-    def pid(self) -> str:         # the first install id, sorted: the person's key on the page
+    def pid(self) -> str:
         return self.of.install_ids[0]
 
     @property
@@ -72,7 +56,7 @@ class Person:
         return sorted({r.host for r in self.of.reports})
 
     @property
-    def generated(self) -> str:   # newest report time, ISO
+    def generated(self) -> str:
         return timeutil.iso(self.of.generated)
 
     def days(self) -> Dict[str, List[dict]]:
@@ -85,11 +69,12 @@ class Person:
 
 @dataclass
 class Group:
-    key: str                      # acct:<uuid>, or acct:legacy-<install id>-<n>
+    key: str
     label: str
     legacy: bool
     users: List[str] = field(default_factory=list)
-    best: Optional[tuple] = None  # (rank, user, host, block)
+    best: Optional[tuple] = None
+    number: Optional[int] = None
 
 
 @dataclass
@@ -101,10 +86,10 @@ class DashModel:
     people: List[Person]
     groups: List[Group]
     charts: List[dict]
-    models30: List[tuple]          # (model id, totals dict)
+    models30: List[tuple]
     months: List[dict]
     unpriced_month: int
-    emails: Dict[str, str]         # uuid -> email
+    emails: Dict[str, str]
 
     @property
     def multi(self) -> bool:
@@ -115,7 +100,7 @@ class DashModel:
 
     @classmethod
     def build(cls, reports: List[share.Report], now: datetime, rules: dict, notes: List[str]) -> "DashModel":
-        rules["stale_after_s"]                          # required; a KeyError names it
+        rules["stale_after_s"]
         today = now.date()
         emails = {}
         for r in reports:
@@ -137,27 +122,26 @@ def _newest_read(block: dict) -> Optional[datetime]:
 
 
 def _groups(reports: List[share.Report], now: datetime, rules: dict) -> List[Group]:
-    """Plan meters belong to an account, not to a person or a Mac: group by uuid and show the
-    freshest usable reading once. A fresh reading always outranks a stale one; among equals the
-    newest instant wins (R-127)."""
     stale_after = rules["stale_after_s"]
     groups: Dict[str, Group] = {}
     legacy_n = 0
     for r in reports:
-        if r.legacy:              # no account ids, so its accounts cannot be named or matched: one row
+        if r.legacy:
             legacy_n += 1
             groups[f"legacy{legacy_n}"] = Group(key=f"acct:legacy-{r.key}-{legacy_n}",
                                                 label=f"{r.user}'s accounts ({r.host})", legacy=True, users=[r.user])
             continue
         for uuid, block in r.live.items():
             g = groups.setdefault(uuid, Group(key=f"acct:{uuid}", label=block.get("email") or uuid, legacy=False))
+            if g.number is None:
+                g.number = next((a["number"] for a in r.accounts if a["uuid"] == uuid and a.get("number")), None)
             g.users.append(r.user)
             at = _newest_read(block)
             fresh = at is not None and (now - at).total_seconds() < stale_after
             rank = (fresh, at.timestamp() if at else float("-inf"))
             if g.best is None or rank > g.best[0]:
                 g.best = (rank, r.user, r.host, block)
-    return sorted(groups.values(), key=lambda g: (g.legacy, g.label.lower()))
+    return sorted(groups.values(), key=lambda g: (g.legacy, g.number if g.number is not None else 99, g.label.lower()))
 
 
 def _aggregate(people: List[Person], today: date, emails: Dict[str, str]):
@@ -205,7 +189,7 @@ def _aggregate(people: List[Person], today: date, emails: Dict[str, str]):
         return sorted(keys, key=lambda k: (-sum(table[d].get(k, 0) for d in days), k))
 
     charts = []
-    models7 = ranked(day_model, days7)[:TOP_MODELS]       # legend from the chart's own window (R-130)
+    models7 = ranked(day_model, days7)[:TOP_MODELS]
     charts.append(_chart("By model, 7 days", "model", days7, [(m, formats.model_name(m)) for m in models7], day_model))
     charts.append(_chart("By type, 7 days", "type", days7, list(TYPES), day_type))
     projs = ranked(day_proj, days7)
@@ -243,7 +227,12 @@ def _chart(title, cid, days, series, table) -> dict:
             "values": {d: {k: table[d].get(k, 0) for k, _ in series} for d in days}}
 
 
-# ---------------------------------------------------------------- sections
+
+def _person_row(p: Person, model: DashModel) -> str:
+    cls = "panel today person idle" + (" stale" if model.stale(p.generated) else "")
+    return (f"<section class='{cls}' data-k='person:{esc(p.pid)}' data-read-at=\"{esc(p.generated)}\">"
+            f"<div class='who'><b>{esc(p.user)}</b><span>no use since {clock_html(p.generated, model.now)}</span></div></section>")
+
 
 def today_panels(model: DashModel) -> str:
     if not model.people:
@@ -255,10 +244,6 @@ def today_panels(model: DashModel) -> str:
     lo30 = (model.today - timedelta(days=29)).isoformat()
     for p in model.people:
         days = p.days()
-        today_parts = days.get(tday, [])
-        t1 = sum(_day_tokens(a) for a in today_parts)
-        c1 = sum(a.get("usd", 0) for a in today_parts)
-        calls = sum(a.get("calls", 0) for a in today_parts)
 
         def window(lo):
             parts = [a for d, ps in days.items() if d >= lo for a in ps]
@@ -266,17 +251,13 @@ def today_panels(model: DashModel) -> str:
 
         t7, c7 = window(lo7)
         t30, c30 = window(lo30)
-        stats = [f"<div class='stat'><div class='v'>{formats.tokens(t1)}<small>tokens</small></div><div class='l'>today</div></div>",
-                 f"<div class='stat'><div class='v'>{_api(c1)}</div><div class='l'>API-rate</div></div>",
-                 f"<div class='stat sm'><div class='v'>{calls:,}</div><div class='l'>calls</div></div>"]
-        for r in p.reports:
-            if r.legacy:
-                continue
-            for uuid, bl in sorted(r.blocks.items()):
-                if bl and parse_iso(bl[-1]["end"]) > model.now:
-                    tag = f"{model.emails.get(uuid, uuid)} · " if len(r.blocks) > 1 else ""
-                    stats.append(f"<div class='stat sm' data-k='acct:{esc(uuid)}'><div class='v'>{formats.tokens(bl[-1]['tokens'])}</div>"
-                                 f"<div class='l'>{esc(tag)}5-hour window, since {clock_html(bl[-1]['start'], model.now)}</div></div>")
+        if t30 == 0:
+            out.append(_person_row(p, model))
+            continue
+        today_parts = days.get(tday, [])
+        t1 = sum(_day_tokens(a) for a in today_parts)
+        c1 = sum(a.get("usd", 0) for a in today_parts)
+        calls = sum(a.get("calls", 0) for a in today_parts)
         models_today = defaultdict(float)
         accts_today = defaultdict(float)
         for a in today_parts:
@@ -284,22 +265,36 @@ def today_panels(model: DashModel) -> str:
                 models_today[mid] += x.get("tokens", 0)
             for acct, x in (a.get("accounts") or {}).items():
                 accts_today[acct] += x.get("tokens", 0)
-        if models_today:
-            top = max(sorted(models_today), key=lambda k: models_today[k])
-            stats.append(f"<div class='stat sm'><div class='v'>{esc(formats.model_name(top))}</div><div class='l'>busiest model today</div></div>")
-        if len(accts_today) > 1:
-            for acct in sorted(accts_today):
-                stats.append(f"<div class='stat sm' data-k='acct:{esc(acct)}'><div class='v'>{formats.tokens(int(accts_today[acct]))}</div>"
-                             f"<div class='l'>{esc(model.emails.get(acct, acct))}</div></div>")
-        strip = (f"<div class='stat'><div class='v'>{formats.tokens(t7)}</div><div class='l'>7 days · {_api(c7)}</div></div>"
-                 f"<div class='stat'><div class='v'>{formats.tokens(t30)}</div><div class='l'>30 days · {_api(c30)}</div></div>")
-        logged = sorted({a["email"] for r in p.reports for a in r.accounts if a["email"]})
-        sub = "logged into: " + (", ".join(logged) if logged else "no account seen yet")
+        busiest = formats.model_name(max(sorted(models_today), key=lambda k: models_today[k])) if models_today else "—"
+        stats = (f"<div class='stat'><div class='v'>{formats.tokens(t1)}</div><div class='l'>tokens today</div></div>"
+                 f"<div class='stat'><div class='v'>{_api(c1)}</div><div class='l'>API-rate today</div></div>"
+                 f"<div class='stat'><div class='v'>{calls:,}</div><div class='l'>calls today</div></div>"
+                 f"<div class='stat'><div class='v'>{esc(busiest)}</div><div class='l'>busiest model</div></div>")
+        windows = {}
+        for r in p.reports:
+            if r.legacy:
+                continue
+            for uuid, bl in r.blocks.items():
+                if bl and parse_iso(bl[-1]["end"]) > model.now:
+                    windows[uuid] = bl[-1]
+        rows = []
+        for acct in sorted(set(accts_today) | set(windows), key=lambda u: model.emails.get(u, u)):
+            w = windows.get(acct)
+            wcell = ""
+            if windows:
+                wcell = "<td>" + (f"{formats.tokens(w['tokens'])} <span>since {clock_html(w['start'], model.now)}</span>"
+                                  if w else "—") + "</td>"
+            rows.append(f"<tr data-k='acct:{esc(acct)}'><td>{esc(model.emails.get(acct, acct))}</td>"
+                        f"<td>{formats.tokens(int(accts_today.get(acct, 0)))}</td>{wcell}</tr>")
+        whead = "<th>5-hour window</th>" if windows else ""
+        split = (f"<table class='split'><tr><th>account</th><th>today</th>{whead}</tr>{''.join(rows)}</table>"
+                 if rows else "")
+        span = (f"<div class='span'><span>7 days <b>{formats.tokens(t7)}</b> {_api(c7)}</span>"
+                f"<span>30 days <b>{formats.tokens(t30)}</b> {_api(c30)}</span></div>")
         cls = "panel today person" + (" stale" if model.stale(p.generated) else "")
-        out.append(f"<section class='{cls}' data-k='person:{esc(p.pid)}' data-read-at=\"{esc(p.generated)}\" "
-                   f"style='border-top:3px solid var(--s{p.slot})'>"
+        out.append(f"<section class='{cls}' data-k='person:{esc(p.pid)}' data-read-at=\"{esc(p.generated)}\">"
                    f"<div class='who'><b>{esc(p.user)}</b><span>{esc(', '.join(p.hosts))} · report {clock_html(p.generated, model.now)}</span></div>"
-                   f"<div class='sub'>{esc(sub)}</div><div class='stats'>{''.join(stats)}</div><div class='strip'>{strip}</div></section>")
+                   f"<div class='stats'>{stats}</div>{split}{span}</section>")
     return "".join(out)
 
 
@@ -309,9 +304,9 @@ def everyone(model: DashModel) -> str:
     lo30 = (model.today - timedelta(days=29)).isoformat()
     per = [(p, sum(_day_tokens(a) for d, ps in p.days().items() if d >= lo30 for a in ps)) for p in model.people]
     total = sum(t for _, t in per)
-    shares = "".join(f"<div class='stat sm' data-k='person:{esc(p.pid)}'><div class='v'>{(t / total * 100 if total else 0):.0f}%</div>"
+    shares = "".join(f"<div class='stat' data-k='person:{esc(p.pid)}'><div class='v'>{(t / total * 100 if total else 0):.0f}%</div>"
                      f"<div class='l'>{esc(p.user)}</div></div>" for p, t in per)
-    return (f"<section class='panel today' data-k='sec:everyone'><div class='who'><b>everyone</b><span>30 days</span></div>"
+    return (f"<section class='panel today everyone' data-k='sec:everyone'><div class='who'><b>Everyone</b><span>30 days</span></div>"
             f"<div class='stats'><div class='stat'><div class='v'>{formats.tokens(total)}</div><div class='l'>tokens, all of us</div></div>{shares}</div></section>")
 
 
@@ -320,16 +315,58 @@ def _pct(v) -> str:
 
 
 def _session_share(ss: dict, model: DashModel) -> str:
+    if ss.get("current") is None:
+        return ""
     cls = "ss" + (" stale" if model.stale(ss["as_of"]) else "")
     med = f"<span> · median of the last 7: {_pct(ss['median7'])}</span>" if ss.get("median7") is not None else ""
     return (f"<div class='{cls}' data-read-at=\"{esc(ss['as_of'])}\">This session: {_pct(ss['current'])} of the week"
             f" · last: {_pct(ss['last'])}{med}</div>")
 
 
+FIXED_METERS = ("session", "weekly", "weekly:fable")
+
+
+def _short(g: Group) -> str:
+    return g.label.split("@")[0]
+
+
+def _tag(g: Group) -> str:
+    return f"#{g.number}" if g.number is not None else _short(g)
+
+
+def meter_columns(model: DashModel) -> List[str]:
+    seen = {m["id"] for g in model.groups if not g.legacy for m in (g.best[3].get("meters") or [])}
+    return [i for i in FIXED_METERS if i in seen] + sorted(seen - set(FIXED_METERS))
+
+
+def hero(model: DashModel) -> str:
+    worst = None
+    for g in model.groups:
+        if g.legacy:
+            continue
+        for m in g.best[3].get("meters") or []:
+            runs = m["pace"].get("runs_out")
+            rank = (1, -parse_iso(runs).timestamp()) if runs else (0, float(m["pct"]))
+            if worst is None or rank > worst[0]:
+                worst = (rank, g, m)
+    if worst is None:
+        return ""
+    _, g, m = worst
+    who = f"Account {esc(_tag(g))} ({esc(_short(g))})"
+    runs = m["pace"].get("runs_out")
+    if runs:
+        text = f"{who} hits its {esc(m['name'].lower())} limit at {clock_html(runs, model.now)}"
+    else:
+        text = f"{who} is the highest: {esc(m['name'])} {float(m['pct']):.0f}%"
+    state = m["pace"].get("state") if m["pace"].get("state") in meters_mod.PACE_STATES else "none"
+    return f"<p class='hero' data-state='{state}'>{text}</p>"
+
+
 def plan_meters(model: DashModel) -> str:
     if not model.groups:
         body = "<div class='sub'>No account readings yet. Run <code>jusage live</code> once to light these up.</div>"
     else:
+        cols = meter_columns(model)
         blocks = []
         for g in model.groups:
             if g.legacy:
@@ -338,8 +375,7 @@ def plan_meters(model: DashModel) -> str:
                 continue
             _, user, host, block = g.best
             newest = max(block.get("meters") or [], key=lambda m: parse_iso(m["read_at"]), default=None)
-            bits = [f"read on {esc(user)}'s Mac ({esc(host)}) {clock_html(newest['read_at'], model.now)}"
-                    if newest else "no reading yet"]
+            bits = [f"<span title='read on {esc(user)}&#39;s Mac ({esc(host)})'>read {clock_html(newest['read_at'], model.now)}</span>" if newest else "no reading yet"]
             who = sorted(set(g.users))
             if len(who) > 1:
                 bits.append("shared by " + esc(", ".join(who)))
@@ -347,13 +383,16 @@ def plan_meters(model: DashModel) -> str:
             err_html = f"<div class='aerr'>{esc(err['text'])}</div>" if err else ""
             if block.get("warning"):
                 err_html += f"<div class='aerr'>{esc(block['warning'])}</div>"
-            rows = "".join(meters_mod.meter_html(m, model.now, model.rules) for m in block.get("meters") or [])
+            by_id = {m["id"]: m for m in block.get("meters") or []}
+            cells = "".join(meters_mod.meter_html(by_id[i], model.now, model.rules) if i in by_id
+                            else "<div class='meter empty'></div>" for i in cols)
             ss = _session_share(block["session_share"], model) if block.get("session_share") else ""
-            blocks.append(f"<div class='acct' data-k='{esc(g.key)}'><div class='h'><b>{esc(g.label)}</b>"
-                          f"<span>{DOT.join(bits)}</span></div>{err_html}<div class='meters'>{rows}</div>{ss}</div>")
+            blocks.append(f"<div class='acct' data-k='{esc(g.key)}'><div class='h'><b>{esc(_tag(g))}</b>"
+                          f"<span class='em'>{esc(g.label)}</span><span>{DOT.join(bits)}</span></div>"
+                          f"<div class='meters' style='--cols:{len(cols)}'>{cells}</div>{err_html}{ss}</div>")
         body = "".join(blocks)
     return (f"<section class='panel today' data-k='sec:plan'><div class='who'><b>Plan meters</b>"
-            f"<span>Claude's own limits, one row per account</span></div>{body}</section>")
+            f"<span>Claude's own limits</span></div>{body}</section>")
 
 
 def charts(model: DashModel) -> str:
