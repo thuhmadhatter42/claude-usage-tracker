@@ -1,26 +1,11 @@
 import Foundation
 
-/// S9: the app's rigid bring-up (R-144, R-156, R-192; SCORE §3 "App"). Every check refuses loudly with one plain
-/// line; the caller shows it in the title hover and the panel and never runs the engine.
-///
-/// Order (a refusal earlier in the list writes nothing):
-///   1. the engine is in the bundle (`Contents/Resources/engine/claude_usage.py`)
-///   2. `Contents/Resources/VERSION` equals `CFBundleShortVersionString`
-///   3. dev separation (SCORE §6): a `.dev` bundle id carries `JusageStateDir`, a release one never does
-///   4. `themes.json` is valid (S4), then it becomes `ThemeBook.current`
-///   4b. the saved settings are readable (a damaged record refuses and is kept, never reset)
-///   5. Python: the recorded path must exist and pass the 3.9 + sqlite3 check; none recorded → probe once and
-///      record the first that passes; a recorded one that is gone refuses (no re-probe)
 
-/// What a good bring-up hands the feed runner.
 struct Engine: Equatable {
     let python: URL
     let script: URL
-    /// `--state-dir` for the engine: nil for the release build (the engine's default), the dev build's own folder.
     let stateDir: String?
     let version: String
-    /// True when this check probed and recorded the Python; the caller then records it in the engine's config too
-    /// (`config python`), so the `jusage` command runs the same one.
     let pythonRecordedNow: Bool
 }
 
@@ -28,8 +13,6 @@ struct Refusal: Error, Equatable {
     let line: String
 }
 
-/// A refusal or a failed run is never silent (SCORE §3): one HostLog line and the panel's one plain line (the
-/// model's `runError`); the host then runs no engine. The host's only path for both.
 @MainActor
 enum HostFailure {
     static func refuse(_ r: Refusal, log: HostLog, model: AppModel, now: Date = Date()) {
@@ -37,8 +20,6 @@ enum HostFailure {
         model.apply(.failed(line: r.line, exit: 2), now: now)
     }
 
-    /// After `model.apply(run)`: true for a good feed; otherwise the failure (including a feed the app refused
-    /// to decode, e.g. a wrong schema) is logged once, here (RULINGS 48d).
     static func ranOK(_ r: RunResult, model: AppModel, log: HostLog) -> Bool {
         if case .ok = r, model.runError == nil, model.feed != nil { return true }
         log.error("engine", "run failed: \(model.runError ?? AppModel.failureText(r) ?? "no reason given")")
@@ -46,12 +27,9 @@ enum HostFailure {
     }
 }
 
-/// How bring-up asks about a Python. The app uses `SystemPython`; tests use a fake.
 protocol PythonChecking {
     func exists(_ path: String) -> Bool
-    /// Runs `<path> -c 'import sys,sqlite3;assert sys.version_info>=(3,9)'`; true on exit 0.
     func passes(_ path: String) -> Bool
-    /// `xcode-select -p` succeeds. Without it `/usr/bin/python3` is a stub that pops the tools installer.
     func developerToolsPresent() -> Bool
 }
 
@@ -78,13 +56,12 @@ struct SystemPython: PythonChecking {
 }
 
 enum BringUp {
-    static let probeOrder = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+    static let probeOrder = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
     static let systemStub = "/usr/bin/python3"
     static let stateDirKey = "JusageStateDir"
     static let devSuffix = ".dev"
     static let engineRelPath = "engine/claude_usage.py"
 
-    /// The checks that need no settings (1–4): shared with `--smoke-test`, which must never record anything.
     struct BundleFacts: Equatable {
         let script: URL
         let version: String
@@ -132,7 +109,6 @@ enum BringUp {
         return .success(BundleFacts(script: script, version: engineVersion, stateDir: stateDir, themes: themes))
     }
 
-    /// The first Python in `probeOrder` that passes, skipping the system stub without the developer tools.
     static func probe(_ python: PythonChecking) -> String? {
         let tools = python.developerToolsPresent()
         for path in probeOrder {
@@ -180,7 +156,6 @@ enum BringUp {
                                version: facts.version, pythonRecordedNow: recordedNow))
     }
 
-    /// `--set-python <path>` (the installer passes it): records a good one; a bad one is refused and the old kept.
     static func setPython(_ path: String, settings: SettingsStore, python: PythonChecking = SystemPython()) -> Refusal? {
         if let problem = settings.loadProblem {
             return Refusal(line: "jusage: --set-python was not recorded: the saved settings could not be read (\(problem)).")

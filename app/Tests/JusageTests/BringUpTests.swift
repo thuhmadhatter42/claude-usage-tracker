@@ -96,29 +96,28 @@ final class BringUpTests: XCTestCase {
     func testProbeRecordsFirstPassingInOrder() throws {
         let py = FakePython()
         py.existing = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-        py.passing = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+        py.passing = py.existing
         let store = makeStore()
         let e = try BringUp.check(bundle: try makeBundle(), settings: store, python: py).get()
         XCTAssertEqual(e.python.path, "/opt/homebrew/bin/python3")
         XCTAssertTrue(e.pythonRecordedNow, "the caller also records it with `config python`")
         XCTAssertEqual(store.settings.pythonPath, "/opt/homebrew/bin/python3")
-        XCTAssertEqual(py.probed, ["/usr/bin/python3", "/opt/homebrew/bin/python3"])
+        XCTAssertEqual(py.probed, ["/opt/homebrew/bin/python3"])
     }
 
     func testSystemStubSkippedWithoutDeveloperTools() throws {
         let py = FakePython()
         py.developerTools = false                 // /usr/bin/python3 would pop the Command Line Tools installer
-        py.existing = ["/usr/bin/python3", "/usr/local/bin/python3"]
+        py.existing = ["/usr/bin/python3"]
         py.passing = py.existing
-        let e = try BringUp.check(bundle: try makeBundle(), settings: makeStore(), python: py).get()
-        XCTAssertEqual(e.python.path, "/usr/local/bin/python3")
+        XCTAssertNotNil(refusal(BringUp.check(bundle: try makeBundle(), settings: makeStore(), python: py)))
         XCTAssertFalse(py.probed.contains("/usr/bin/python3"))
     }
 
     func testNoPythonAnywhereRefused() throws {
         let store = makeStore()
         let line = try XCTUnwrap(refusal(BringUp.check(bundle: try makeBundle(), settings: store, python: FakePython())))
-        XCTAssertEqual(line, "jusage: no Python 3.9+ with sqlite3 found in /usr/bin/python3, /opt/homebrew/bin/python3, /usr/local/bin/python3. Install the Command Line Tools (xcode-select --install), then reopen jusage.")
+        XCTAssertEqual(line, "jusage: no Python 3.9+ with sqlite3 found in /opt/homebrew/bin/python3, /usr/local/bin/python3, /usr/bin/python3. Install the Command Line Tools (xcode-select --install), then reopen jusage.")
         XCTAssertNil(store.settings.pythonPath)
     }
 
