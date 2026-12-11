@@ -16,7 +16,7 @@
               "runs_out": "ISO|null", "reset_due": false, "words": "On pace: about 90% by the reset"},
      "split": {"period_start": "ISO", "parts": [{"user": "Sam", "install_id": "a1b2", "usd": 412.0, "share": 0.71}]}|null } ],
    "session_share": {"current": 4.0|null, "last": 11.0|null, "median7": 9.0|null,
-                     "list": [{"start": "ISO", "pct": 11.0}], "as_of": "ISO"}|null,
+                     "list": [{"start": "ISO", "pct": 11.0|null}], "as_of": "ISO"}|null,
    "missing_people": ["Lee"] } ],
  "totals": {"as_of": "ISO", "today": {"tokens": 1, "usd": 1.0, "calls": 1, "unpriced": 0},
             "week": {"tokens": 1, "usd": 1.0, "unpriced": 0}},

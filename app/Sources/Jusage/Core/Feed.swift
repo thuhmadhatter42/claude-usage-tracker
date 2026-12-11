@@ -1,8 +1,5 @@
 import Foundation
 
-/// S1: feed schema 3 (engine -> app), SCORE section 1.7. Rigid: a wrong schema, a malformed field or a time
-/// without an offset refuses the whole feed (the app keeps its last good one). Other people's reports are the
-/// one exception: they decode one by one and a bad one is dropped (R-154).
 
 enum FeedError: Error, Equatable, LocalizedError {
     case schemaMismatch(found: Int)
@@ -18,7 +15,6 @@ enum FeedError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The one ISO parser (R-155): internet date-time, an offset is required.
 enum ISO {
     static let parser: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -38,7 +34,6 @@ enum ISO {
     }
 }
 
-/// Decodes what it can; an element that fails is skipped and counted.
 struct LossyArray<Element: Decodable>: Decodable {
     let elements: [Element]
     let dropped: Int
@@ -91,7 +86,6 @@ struct Feed: Decodable {
     struct Pace: Decodable {
         let e: Double
         let landing: Double?
-        /// nil = no pace colour (reset due or stale): the app draws it grey (RULINGS 3).
         let state: PaceState?
         let forecast: Bool
         let runsOut: Date?
@@ -117,7 +111,6 @@ struct Feed: Decodable {
         let id: String
         let name: String
         let pct: Double
-        /// nil when Anthropic sent no reset time (engine emits null): no reset text, pace guarded.
         let resetsAt: Date?
         let readAt: Date
         let source: String
@@ -129,7 +122,7 @@ struct Feed: Decodable {
             case id, name, pct, resetsAt = "resets_at", readAt = "read_at", source, periodS = "period_s", disagree, pace, split
         }
     }
-    struct SessionShareEntry: Decodable { let start: Date; let pct: Double }
+    struct SessionShareEntry: Decodable { let start: Date; let pct: Double? }
     struct SessionShare: Decodable {
         let current: Double?
         let last: Double?
@@ -141,7 +134,6 @@ struct Feed: Decodable {
     struct Account: Decodable {
         let key: String
         let number: Int
-        /// nil when the folder has no login identity (engine emits null).
         let email: String?
         let uuid: String?
         let folders: [String]
@@ -252,7 +244,6 @@ struct Feed: Decodable {
     let totals: Totals
     let windows: [Window]
     let models: [ModelUse]
-    /// The last 7 days' projects; `projectsToday` is today's, for the panel's "Projects today" (RULINGS 48h).
     let projects: [ProjectUse]
     let projectsToday: [ProjectUse]
     let months: [Month]
@@ -263,7 +254,6 @@ struct Feed: Decodable {
     let share: Share
     let notes: [String]
 
-    /// Peers whose report decoded; a bad one is dropped (R-154).
     var people: [Person] { peopleBox.elements }
     var droppedPeople: Int { peopleBox.dropped }
 
@@ -309,8 +299,6 @@ struct Feed: Decodable {
 }
 
 extension Feed.Account {
-    /// The short name to show: the email's local part, else the config folder's name without its leading dot
-    /// and "claude" prefix, else "Account N". An account with no login identity still renders.
     var label: String {
         if let email, !email.isEmpty { return email.split(separator: "@", maxSplits: 1).first.map(String.init) ?? email }
         if let f = folders.first {
@@ -321,7 +309,6 @@ extension Feed.Account {
         return "Account \(number)"
     }
 
-    /// The full line for hovers and notifications: the email, or the label when there is none.
     var identity: String { email.flatMap { $0.isEmpty ? nil : $0 } ?? label }
 }
 

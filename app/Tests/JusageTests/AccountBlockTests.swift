@@ -63,6 +63,12 @@ final class AccountBlockTests: XCTestCase {
             var ss = a[0]["session_share"] as! [String: Any]; ss["current"] = NSNull(); a[0]["session_share"] = ss
         }
         XCTAssertEqual(block(noneYet, 0).share!.text, "This session: — · last: 11%")
+        let nullEntry = try ViewFixture.feed { a in
+            var ss = a[0]["session_share"] as! [String: Any]
+            var list = ss["list"] as! [[String: Any]]; list[0]["pct"] = NSNull(); ss["list"] = list
+            a[0]["session_share"] = ss
+        }
+        XCTAssertTrue(block(nullEntry, 0).share!.hover.contains("  —"))
     }
 
     func testSpendLine() throws {
