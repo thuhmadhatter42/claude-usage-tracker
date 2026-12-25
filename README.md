@@ -72,7 +72,8 @@ and reopens on it when its panel is closed.
 **From 0.1.x**, run the same line. The installer quits the old app, puts the new one in its place, and
 points the old copy's `jusage` command at it, so Terminal windows that are already open use the new
 version too. The old copy's folder stays; only its `jusage` and `claude_usage.py` files change. The old
-`jusage upgrade` and `git pull && ./install.sh` end in the same place.
+`jusage upgrade` and `git pull && ./install.sh` end in the same place. If a shared folder was
+set, the installer writes a fresh report there right away.
 
 Options, after `bash -s --`:
 

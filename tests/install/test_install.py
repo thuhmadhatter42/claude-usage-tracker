@@ -351,6 +351,20 @@ class TestDownloadInstall(Installer):
                     self.assertEqual((rc, out.strip()), (0, h.VERSION))
                 self.assertFalse((where / "jusage.app").exists())
 
+    def test_an_install_that_already_shares_shares_again_at_once(self):
+        reports = self.home / "sync" / "reports"
+        self.assertEqual(self.install("--no-launch", "--reports", str(reports))[0], 0)
+        for f in reports.iterdir():
+            f.unlink()
+        rc, out = self.install("--no-launch")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("shared into", out)
+        self.assertTrue(list(reports.glob("*.r3")))
+        shutil.rmtree(reports.parent)
+        rc, out = self.install("--no-launch")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("could not share into", out)
+
     def test_old_upgrade_command_reaches_the_installer(self):
         repo = self.tmp / "checkout"
         (repo / "menubar").mkdir(parents=True)

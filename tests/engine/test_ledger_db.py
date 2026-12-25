@@ -2,6 +2,7 @@
 import os
 import sqlite3
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,6 +76,17 @@ class LedgerDbTests(unittest.TestCase):
         p = self.state / "usage.db"
         self.assertEqual(ledger_db.probe_version(p), 0)
         self.assertFalse(p.exists())
+
+    @unittest.skipUnless(Path("/usr/bin/python3").exists(), "no system Python")
+    def test_apples_python_reads_a_file_another_python_closed(self):
+        ledger_db.open_db(self.state).close()
+        for extra in ("-wal", "-shm"):
+            Path(str(self.state / "usage.db") + extra).unlink(missing_ok=True)
+        engine = Path(ledger_db.__file__).resolve().parents[1]
+        r = subprocess.run(["/usr/bin/python3", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from ju import ledger_db; "
+                            "print(ledger_db.probe_version(sys.argv[2]))", str(engine), str(self.state / "usage.db")],
+                           capture_output=True, text=True)
+        self.assertEqual((r.stdout.strip(), r.stderr), ("3", ""))
 
     def test_reopen_is_stable(self):
         ledger_db.open_db(self.state).close()

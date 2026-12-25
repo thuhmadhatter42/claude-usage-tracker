@@ -75,12 +75,10 @@ class DbTooNew(JusageError):
 
 
 def probe_version(path) -> int:
-    """`PRAGMA user_version` of the file, read-only; 0 when the file does not exist. Never creates
-    or migrates anything (E25 uses it at bring-up)."""
     path = Path(path)
     if not path.exists():
         return 0
-    c = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=DB_BUSY_S)
+    c = sqlite3.connect(f"{path.resolve().as_uri()}?mode=rw", uri=True, timeout=DB_BUSY_S)
     try:
         return c.execute("PRAGMA user_version").fetchone()[0]
     finally:
