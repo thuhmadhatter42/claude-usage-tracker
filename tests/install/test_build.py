@@ -233,7 +233,7 @@ def fixture_app(base: Path, version: str, name="jusage", key="AAAA") -> Path:
                        "SUPublicEDKey": key, "LSMinimumSystemVersion": "13.0"}, f)
     res = app / "Contents" / "Resources"
     (res / "uninstall.manifest").write_text(f"name {name}\napp /Applications/{name}.app\n")
-    for f in ("uninstall.sh", "Manual.html", "WhatsNew.html", "Licenses.txt", "VERSION", "themes.json", "AppIcon.icns"):
+    for f in ("uninstall.sh", "Manual.html", "WhatsNew.html", "Licenses.txt", "VERSION", "themes.json", "AppIcon.icns", "install.sh"):
         (res / f).write_text("x")
     (res / "engine" / "bin").mkdir(parents=True)
     (res / "engine" / "claude_usage.py").write_text("x")

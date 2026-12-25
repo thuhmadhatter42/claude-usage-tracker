@@ -51,7 +51,10 @@ final class AccountBlockTests: XCTestCase {
     }
 
     func testSilentPersonShowsTheDateOfTheLastReport() throws {
-        let f = try ViewFixture.feed { a in a[1]["silent_people"] = [["user": "Lee", "since": "2026-10-07T19:00:00Z"]] }
+        let f = try ViewFixture.feed { a in
+            a[1]["missing_people"] = [String]()
+            a[1]["silent_people"] = [["user": "Lee", "since": "2026-10-07T19:00:00Z"]]
+        }
         XCTAssertEqual(block(f, 1).missingLines, ["Lee: no report since Oct 7"])
     }
 

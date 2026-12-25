@@ -232,7 +232,7 @@ class TestPrerequisites(Installer):
 
     def test_python_too_old_refused(self):
         h.write_exe(self.stubs / "python3", "#!/bin/bash\nexit 1\n")
-        rc, out = self.install()
+        rc, out = self.install(JUSAGE_PYTHONS=str(self.stubs / "python3"))
         self.assertEqual(rc, 1)
         self.assertIn("Python 3.9", out)
         self.nothing_installed()
@@ -348,7 +348,7 @@ class TestDownloadInstall(Installer):
                 env = h.clean_env(self.home)
                 for cmd in (["bash", where / "jusage"], ["python3", where / "claude_usage.py"]):
                     rc, out = h.run([*cmd, "--version"], env=env)
-                    self.assertEqual((rc, out.strip()), (0, f"jusage {h.VERSION}"))
+                    self.assertEqual((rc, out.strip()), (0, h.VERSION))
                 self.assertFalse((where / "jusage.app").exists())
 
     def test_old_upgrade_command_reaches_the_installer(self):

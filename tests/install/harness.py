@@ -118,6 +118,7 @@ def make_repo(tmp: Path) -> Path:
     shutil.copytree(ROOT / "scripts", repo / "scripts")
     shutil.copytree(ROOT / "engine", repo / "engine", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copy2(ROOT / "VERSION", repo / "VERSION")
+    shutil.copy2(ROOT / "install.sh", repo / "install.sh")
     res = repo / "app" / "Resources"
     res.mkdir()
     real = ROOT / "app" / "Resources"
