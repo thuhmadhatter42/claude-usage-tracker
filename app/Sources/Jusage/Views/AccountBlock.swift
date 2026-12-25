@@ -36,6 +36,7 @@ struct AccountBlockModel: Identifiable, Equatable {
 
         var seen = Set<String>()
         let missing = a.missingPeople.filter { seen.insert($0).inserted }.map { "\($0): not reported yet (update jusage)" }
+            + (a.silentPeople ?? []).map { "\($0.user): no report since \(Fmt.monthDay($0.since))" }
 
         return AccountBlockModel(
             id: a.key, name: a.label,

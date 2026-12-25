@@ -140,3 +140,5 @@ def print_live(feed_like: dict, now: datetime, out: Optional[TextIO] = None) -> 
                 print(f"  {'':<22} {split_line}", file=out)
         for person in a.get("missing_people") or []:
             print(f"  {person}: not reported yet (update jusage)", file=out)
+        for s in a.get("silent_people") or []:
+            print(f"  {s['user']}: no report since {formats.month_day(timeutil.parse_iso(s['since']))}", file=out)

@@ -58,6 +58,11 @@ def countdown(seconds) -> str:
     return f"{days}d {hrs}h"
 
 
+def month_day(dt: datetime) -> str:
+    d = dt.astimezone()
+    return f"{('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')[d.month - 1]} {d.day}"
+
+
 def clock(dt: datetime, now: datetime, h24: bool, tz_offset_min: Optional[int] = None) -> str:
     """'14:05' / '2:05 PM' when `dt` is on the same calendar day as `now`, else the English
     weekday first ('Fri 14:05'). Days are counted in `tz_offset_min` (minutes east of UTC), or the

@@ -1,8 +1,4 @@
 #!/bin/bash
-# jusage: the command-line face of the jusage engine. `jusage help` lists the commands.
-# Runs the engine with the Python the app recorded (config.json key "python"), so the app, this
-# command and the status-line wrapper all run one interpreter. Plain system commands only, by
-# absolute path: J's shell aliases ls/grep/cat to other tools.
 set -euo pipefail
 
 usage() {
@@ -10,9 +6,9 @@ usage() {
 jusage: Claude Code usage on this Mac (and everyone sharing a reports folder).
 
   jusage              scan, live meters, the last 7 days, the last 6 five-hour windows;
-                      then share + open the dashboard when a shared folder is set
+                      then share + rebuild the dashboard page when a shared folder is set
   jusage app          open the jusage menu bar app
-  jusage upgrade      update: the app checks for a signed release; a source copy runs git pull
+  jusage upgrade      install the latest signed release and reopen the app; a source copy runs git pull
   jusage uninstall    restore status-line commands, switch off open-at-login, remove the
                       jusage alias, then move jusage to the Trash
   jusage help         this text, then every engine command and option
@@ -20,7 +16,6 @@ jusage: Claude Code usage on this Mac (and everyone sharing a reports folder).
 EOF
 }
 
-# Find the engine through any symlink to this script.
 src="${BASH_SOURCE[0]}"
 while [ -L "$src" ]; do
     dir="$(cd -P "$(/usr/bin/dirname "$src")" && pwd)"
@@ -33,7 +28,7 @@ CU="$ENGINE/claude_usage.py"
 CFG="$HOME/.claude-usage/config.json"
 BUNDLE_ID="com.goatdguild.jusage"
 
-recorded_python() {     # prints the recorded Python; nothing when none is recorded
+recorded_python() {
     [ -f "$CFG" ] || return 0
     /usr/bin/plutil -extract python raw -o - "$CFG" 2>/dev/null || true
 }
@@ -52,11 +47,11 @@ engine() {
     "$py" -B -E -s "$CU" "$@"
 }
 
-in_app() {              # the engine ships inside jusage.app/Contents/Resources/engine
+in_app() {
     case "$ENGINE" in */Contents/Resources/engine) return 0 ;; *) return 1 ;; esac
 }
 
-remove_alias_lines() {  # the `alias jusage=` lines install.sh wrote; each original file is copied to the Trash first
+remove_alias_lines() {
     local f name dest n tmp
     for f in "$HOME/.zshrc" "$HOME/.bashrc"; do
         [ -f "$f" ] || continue
@@ -68,7 +63,7 @@ remove_alias_lines() {  # the `alias jusage=` lines install.sh wrote; each origi
         /bin/cp -p "$f" "$dest"
         tmp="$f.jusage-uninstall.$$"
         { /usr/bin/grep -Ev '^[[:space:]]*alias jusage=' "$f" || true; } > "$tmp"
-        /bin/cat "$tmp" > "$f"          # in place: a symlinked rc file stays a symlink
+        /bin/cat "$tmp" > "$f"
         /bin/rm -f "$tmp"
         echo "removed the jusage alias from ~/$name (the original is in the Trash as $(/usr/bin/basename "$dest"))"
     done
@@ -83,18 +78,19 @@ case "${1:-}" in
         reports="$(engine config get reports_dir)"
         if [ -n "$reports" ]; then
             engine share
-            engine dashboard --open
+            engine dashboard
         else
             echo
             echo "Not sharing yet: run  jusage share --reports <shared folder> --user <your name>  once; it is remembered."
         fi
         ;;
     app)
-        /usr/bin/open -b "$BUNDLE_ID"
+        if in_app; then /usr/bin/open "${ENGINE%/Contents/Resources/engine}"; else /usr/bin/open -b "$BUNDLE_ID"; fi
         ;;
     upgrade)
         if in_app; then
-            /usr/bin/open -b "$BUNDLE_ID" --args --check-for-updates
+            app="${ENGINE%/Contents/Resources/engine}"
+            JUSAGE_APPS_DIR="$(/usr/bin/dirname "$app")" exec /bin/bash "$app/Contents/Resources/install.sh"
         else
             repo="$(/usr/bin/dirname "$ENGINE")"
             if [ -e "$repo/.git" ]; then
@@ -107,8 +103,6 @@ case "${1:-}" in
         fi
         ;;
     uninstall)
-        # The app's Uninstall sheet, from Terminal (RULING 39): status line restored first (a failure stops
-        # here, before anything moves), the login item off, the alias lines gone, then the kit's script.
         shift
         if in_app; then
             app="${ENGINE%/Contents/Resources/engine}"

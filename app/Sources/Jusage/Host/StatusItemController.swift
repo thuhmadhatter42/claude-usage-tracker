@@ -18,6 +18,7 @@ struct PanelAnchor: Equatable {
 protocol StatusSlot: AnyObject {
     var isOnScreen: Bool { get }
     var anchor: PanelAnchor? { get }
+    var mouseInside: Bool { get }
     func show(title: NSAttributedString, length: CGFloat, tooltip: String)
     func popUp(_ menu: NSMenu)
     func remove()
@@ -73,7 +74,13 @@ final class StatusItemController {
     private let leftClick: () -> Void
     private let log: HostLog
     private var slot: StatusSlot!
-    private var last: (title: NSAttributedString, length: CGFloat, tooltip: String)?
+    private struct Face: Equatable {
+        let title: NSAttributedString
+        let length: CGFloat
+        let tooltip: String
+    }
+    private var wanted: Face?
+    private var shown: Face?
 
     init(maker: StatusSlotMaking, menuItems: @escaping @MainActor () -> [NSMenuItem],
          leftClick: @escaping () -> Void, log: HostLog) {
@@ -85,9 +92,8 @@ final class StatusItemController {
 
     func render(_ items: [TitleItem]) {
         let title = TitleRender.attributed(items)
-        let shown = (title, TitleRender.length(of: title), TitleRender.tooltip(items))
-        last = shown
-        slot.show(title: shown.0, length: shown.1, tooltip: shown.2)
+        wanted = Face(title: title, length: TitleRender.length(of: title), tooltip: TitleRender.tooltip(items))
+        if shown == nil || !slot.mouseInside { showWanted() }
     }
 
     /// True when the item was lost and has been recreated.
@@ -97,8 +103,15 @@ final class StatusItemController {
         log.warn("status-item", "the status item was on no screen; recreated it")
         slot.remove()
         slot = makeSlot()
-        if let last { slot.show(title: last.title, length: last.length, tooltip: last.tooltip) }
+        shown = nil
+        showWanted()
         return true
+    }
+
+    private func showWanted() {
+        guard let face = wanted, face != shown else { return }
+        slot.show(title: face.title, length: face.length, tooltip: face.tooltip)
+        shown = face
     }
 
     /// The right-click menu, built fresh each time so the Quick Keys chords are current.
@@ -159,6 +172,11 @@ final class SystemStatusSlot: NSObject, StatusSlot {
         guard let button = item.button, let window = button.window, let screen = window.screen else { return nil }
         let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
         return PanelAnchor(item: frame, visible: screen.visibleFrame)
+    }
+
+    var mouseInside: Bool {
+        guard let frame = anchor?.item else { return false }
+        return frame.contains(NSEvent.mouseLocation)
     }
 
     func show(title: NSAttributedString, length: CGFloat, tooltip: String) {

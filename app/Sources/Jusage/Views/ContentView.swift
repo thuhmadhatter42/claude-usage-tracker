@@ -1,12 +1,11 @@
 import SwiftUI
 
 /// S17: the panel's content (R-65, R-66, R-169). Header: Today/Month tabs (or "jusage" with no months), the
-/// spinner or the last successful refresh time, a warning mark after a failed run, refresh / dashboard /
+/// last successful refresh time, a warning mark after a failed run, refresh / dashboard /
 /// settings buttons bound to their Quick Keys rows, and the "⋯" house menu. Below: the chosen tab.
 /// The host owns the panel's height and scrolling (S13); this view lays out at its natural height.
 enum HeaderTrailing: Equatable {
     case none
-    case spinner
     case time(String)
 }
 
@@ -20,8 +19,7 @@ struct HeaderModel: Equatable {
     @MainActor
     static func make(model: AppModel, time: DisplayTime) -> HeaderModel {
         let trailing: HeaderTrailing
-        if model.running { trailing = .spinner }
-        else if let at = model.lastSuccessAt { trailing = .time(time.clock(at)) }
+        if let at = model.lastSuccessAt { trailing = .time(time.clock(at)) }
         else { trailing = .none }
         return HeaderModel(tabs: !(model.feed?.months.isEmpty ?? true), trailing: trailing, warning: model.runError,
                            dashboard: model.feed?.dashboard != nil)
@@ -122,7 +120,6 @@ struct ContentView: View {
             }
             Spacer(minLength: 4)
             switch h.trailing {
-            case .spinner: ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 16, height: 16)
             case .time(let t): Text(t).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
             case .none: EmptyView()
             }

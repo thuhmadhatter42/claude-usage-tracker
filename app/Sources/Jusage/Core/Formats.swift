@@ -70,6 +70,15 @@ enum Fmt {
         return "\(weekdays[(c.weekday ?? 1) - 1]) \(time)"
     }
 
+    private static let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    static func monthDay(_ date: Date, timeZone: TimeZone = .current) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let c = cal.dateComponents([.month, .day], from: date)
+        return "\(monthNames[(c.month ?? 1) - 1]) \(c.day ?? 1)"
+    }
+
     static func agentShare(points: Double, label: String) -> String? {
         if points >= 1 { return "~\(TitleModel.whole(points))% \(label)" }
         if points > 0 { return "<1% \(label)" }

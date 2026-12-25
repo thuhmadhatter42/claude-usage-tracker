@@ -125,6 +125,23 @@ def _step_to_2(c: sqlite3.Connection) -> None:
     c.execute("DELETE FROM files")
 
 
+def _full_accounts(c: sqlite3.Connection, folders: Sequence[str]) -> set:
+    short = _short_keys(folders)
+    unknown = set()
+    for table in ("records", "meter_log"):
+        accts = c.execute(f"SELECT DISTINCT account FROM {table} WHERE account < '/' OR account >= '0'").fetchall()
+        for (acct,) in accts:
+            if acct in short:
+                c.execute(f"UPDATE OR REPLACE {table} SET account = ? WHERE account = ?", (short[acct], acct))
+            else:
+                unknown.add(acct)
+    return unknown
+
+
+def _written_by_0_1(c: sqlite3.Connection) -> bool:
+    return c.execute("SELECT 1 FROM records WHERE account < '/' OR account >= '0' LIMIT 1").fetchone() is not None
+
+
 def _step_to_3(c: sqlite3.Connection, folders: Sequence[str], log: Log) -> None:
     c.execute("ALTER TABLE records ADD stop_reason TEXT")
     c.execute("ALTER TABLE records ADD complete INTEGER NOT NULL DEFAULT 1")
@@ -134,18 +151,9 @@ def _step_to_3(c: sqlite3.Connection, folders: Sequence[str], log: Log) -> None:
         for (acct,) in c.execute(f"SELECT DISTINCT account FROM {table}").fetchall():
             if _is_backup(acct):
                 c.execute(f"DELETE FROM {table} WHERE account = ?", (acct,))
-    # short keys -> full paths
-    short = _short_keys(folders)
-    seen = set()
-    for table in ("records", "meter_log"):
-        for (acct,) in c.execute(f"SELECT DISTINCT account FROM {table}").fetchall():
-            if acct.startswith("/"):
-                continue
-            if acct in short:
-                c.execute(f"UPDATE {table} SET account = ? WHERE account = ?", (short[acct], acct))
-            elif acct not in seen:
-                seen.add(acct)
-                log("warning", f"usage.db migration: account key {acct!r} matches no known config folder; kept as is")
+    unknown = _full_accounts(c, folders)
+    for acct in sorted(unknown):
+        log("warning", f"usage.db migration: account key {acct!r} matches no known config folder; kept as is")
     for (m,) in c.execute("SELECT DISTINCT meter FROM meter_log").fetchall():
         new = _meter_v3(m)
         if new != m:
@@ -194,6 +202,8 @@ def open_db(state, folders: Sequence = (), log: Optional[Log] = None) -> sqlite3
                     c.execute(f"PRAGMA user_version={DB_SCHEMA}")
                 elif version < DB_SCHEMA:
                     _migrate(c, version, [str(f) for f in folders], log)
+                elif folders and _written_by_0_1(c):
+                    _full_accounts(c, [str(f) for f in folders])
                 c.execute("COMMIT")
             except BaseException:
                 if c.in_transaction:

@@ -859,7 +859,8 @@ class Part:
 class Split:
     period_start: datetime
     parts: List[Part]                     # biggest spend first
-    missing: List[str]                    # people whose report is too old to match (R-122)
+    missing: List[str]
+    silent: Dict[str, datetime] = field(default_factory=dict)
 
     def to_feed(self) -> dict:
         return {"period_start": timeutil.iso(self.period_start),
@@ -923,10 +924,16 @@ def meter_split(meter, account_uuid: str, own_windows: Sequence[dict], reports: 
         spend[r.user] = spend.get(r.user, 0.0) + r.usd
         install.setdefault(r.user, r.install_id)
     missing = {r.user for r in reports if r.legacy}
+    newest: Dict[str, datetime] = {}
+    for r in reports:
+        if not r.legacy and r.user != me[0]:
+            newest[r.user] = max(newest.get(r.user, r.generated), r.generated)
+    on_account = {r.user for r in reports if account_uuid in r.uuids}
+    silent = {u: at for u, at in newest.items() if u in on_account and at < start}
     spend = {u: c for u, c in spend.items() if c > 0}
     total = sum(spend.values())
     parts = [Part(u, install[u], round(c, 2), round(c / total, 4)) for u, c in spend.items()]
     parts.sort(key=lambda p: (-p.usd, p.user))
-    if not parts and not missing:
+    if not parts and not missing and not silent:
         return None
-    return Split(start, parts, sorted(missing))
+    return Split(start, parts, sorted(missing), silent)

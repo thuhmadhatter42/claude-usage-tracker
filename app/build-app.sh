@@ -92,6 +92,7 @@ fi
 # engine/ without tests and bytecode; the executable bits come along with -a
 rsync -a --exclude '__pycache__/' --exclude '*.pyc' --exclude 'tests/' --exclude '.DS_Store' "$REPO_ROOT/engine/" "$APP/Contents/Resources/engine/" || die "copy of engine/ failed"
 cp "$REPO_ROOT/VERSION" "$APP/Contents/Resources/VERSION"
+cp -p "$REPO_ROOT/install.sh" "$APP/Contents/Resources/install.sh"
 cp "$REPO_ROOT/engine/themes.json" "$APP/Contents/Resources/themes.json"
 for f in "$RES_SRC"/*; do
   [ -f "$f" ] || continue

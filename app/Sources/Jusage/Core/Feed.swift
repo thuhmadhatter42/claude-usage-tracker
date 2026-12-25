@@ -131,6 +131,7 @@ struct Feed: Decodable {
         let asOf: Date
         enum CodingKeys: String, CodingKey { case current, last, median7, list, asOf = "as_of" }
     }
+    struct Silent: Decodable { let user: String; let since: Date }
     struct Account: Decodable {
         let key: String
         let number: Int
@@ -145,9 +146,11 @@ struct Feed: Decodable {
         let meters: [Meter]
         let sessionShare: SessionShare?
         let missingPeople: [String]
+        let silentPeople: [Silent]?
         enum CodingKeys: String, CodingKey {
             case key, number, email, uuid, folders, weeklyReset = "weekly_reset", flags, warning, error
             case noSessionMeter = "no_session_meter", meters, sessionShare = "session_share", missingPeople = "missing_people"
+            case silentPeople = "silent_people"
         }
     }
     struct Spend: Decodable {

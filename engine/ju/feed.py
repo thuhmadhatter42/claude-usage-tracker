@@ -43,8 +43,9 @@ class StatuslineView:
 
 @dataclass(frozen=True)
 class SplitView:
-    split: Optional[dict]               # §1.7 `split` ({"period_start", "parts"}) or None
-    missing: List[str]                  # people sharing the account whose report cannot be split (R-122)
+    split: Optional[dict]
+    missing: List[str]
+    silent: Dict[str, datetime] = field(default_factory=dict)
 
 
 NO_CAPTURE = StatuslineView(None, None, frozenset(), None)
@@ -201,12 +202,14 @@ def _meters(acc: AccountLive, view: StatuslineView, now: datetime, uuid: Optiona
                 chosen.append((m, "last_good" if failing else "service", service_read_at(m.id) or acc.fetched))
             else:
                 chosen.append((m, "last_good" if failing else "service", acc.fetched))
-    blocks, missing = [], []
+    blocks, missing, silent = [], [], {}
     for m, source, read_at in chosen:
         sv = split_view(m, uuid, now)
         for person in sv.missing:
             if person not in missing:
                 missing.append(person)
+        if m.id == share_mod.WEEKLY:
+            silent = sv.silent
         p = pace_mod.pace(m, now, read_at=read_at)
         blocks.append({
             "id": m.id, "name": m.name, "pct": float(m.pct), "resets_at": _iso(m.resets_at),
@@ -217,7 +220,7 @@ def _meters(acc: AccountLive, view: StatuslineView, now: datetime, uuid: Optiona
         flags, no_session = list(service.flags), service.no_session_meter
     else:
         flags, no_session = [], all(b["id"] != "session" for b in blocks)
-    return blocks, flags, no_session, missing
+    return blocks, flags, no_session, missing, [{"user": u, "since": _iso(at)} for u, at in sorted(silent.items())]
 
 
 # ---------------------------------------------------------------- session share
@@ -268,7 +271,7 @@ def account_blocks(*, cfg, refresh: RefreshResult, conn, now: datetime,
         acc = block.state
         ident = _identity(cfg, members)
         uuid = block.uuid if block.uuid is not None else (ident.uuid if ident else None)
-        meters, flags, no_session, missing = _meters(acc, view, now, uuid, split_view,
+        meters, flags, no_session, missing, silent = _meters(acc, view, now, uuid, split_view,
                                                      _service_read_at(conn, members))
         weekly = next((m for m in meters if m["id"] == "weekly"), None)
         out.append({
@@ -278,7 +281,7 @@ def account_blocks(*, cfg, refresh: RefreshResult, conn, now: datetime,
             "warning": acc.warning, "error": _error_block(acc, label, meters, now), "no_session_meter": no_session,
             "meters": meters,
             "session_share": _session_share(conn, members, meters, no_session, now),
-            "missing_people": missing})
+            "missing_people": missing, "silent_people": silent})
     out.sort(key=lambda a: a["number"])
     return out
 

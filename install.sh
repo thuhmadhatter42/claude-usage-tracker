@@ -1,32 +1,10 @@
 #!/bin/bash
-# install.sh: installs jusage on a Mac, no questions asked.
-#
-#   curl -fsSL https://raw.githubusercontent.com/thuhmadhatter42/claude-usage-tracker/main/install.sh | bash
-#
-# Downloads the latest notarized jusage.app, checks it with Gatekeeper, puts it in /Applications (or ~/Applications
-# when /Applications is not writable), runs the first scan, adds the `jusage` command to your shell and opens the
-# app. The engine rides inside the app, so there is nothing else to build or keep in sync. Re-running it upgrades.
-#
-# Options:
-#   --reports <folder>     share a daily summary into this synced folder (remembered)
-#   --user <name>          your name as the others see it (default: the first word of this Mac account's full name)
-#   --projects             also share project folder names (remembered, with or without --reports)
-#   --from-source <dir>    no app: keep a git checkout in <dir> (inside your home) and run the engine from it.
-#                          For macOS 12 and for command-line-only use. Needs git.
-#   --no-launch            do not open the app
-#   -h, --help             this text
-#
-# Everything is logged to ~/.claude-usage/logs/install.log (what `jusage doctor` reads). A failure prints one line
-# naming that file, exits non-zero and leaves nothing half-installed.
-#
-# Environment (mirrors and tests): JUSAGE_DOWNLOAD_BASE, JUSAGE_REPO_URL, JUSAGE_APPS_DIR, JUSAGE_TRASH,
-# JUSAGE_CLT_TIMEOUT (seconds, default 900), JUSAGE_CLT_POLL (seconds, default 10).
 
 set -u
 REPO_URL="${JUSAGE_REPO_URL:-https://github.com/thuhmadhatter42/claude-usage-tracker}"
 DOWNLOAD_BASE="${JUSAGE_DOWNLOAD_BASE:-https://github.com/thuhmadhatter42/claude-usage-tracker/releases/latest/download}"
 BUNDLE_ID="com.goatdguild.jusage"
-TEAM_ID="9WTFGV63S2"            # the only Developer ID team jusage installs from (J Shriver)
+TEAM_ID="9WTFGV63S2"
 TEAM_REQ="anchor apple generic and certificate leaf[subject.OU] = \"$TEAM_ID\""
 STATE="$HOME/.claude-usage"
 LOG="$STATE/logs/install.log"
@@ -56,7 +34,7 @@ non-zero and leaves nothing half-installed.
 USAGE
 }
 bad_usage() { printf 'install.sh: %s (try --help)\n' "$*" >&2; exit 1; }
-needs_value() {   # needs_value <option> <what> <value>: the value must exist and not look like another option
+needs_value() {
   case "${3:-}" in ""|-*) bad_usage "$1 needs a $2" ;; esac
 }
 
@@ -72,8 +50,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# ---------------------------------------------------------------- logging
-TMP=""; MNT=""
+TMP=""; MNT=""; OLD_CHECKOUTS=""
+QUOTE="'\\''"
 bold() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '%s [%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$1" "$2" >> "$LOG"; }
 ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; note ok "$*"; }
@@ -94,7 +72,6 @@ if [ -z "$SOURCE_DIR" ] && [ "${MACOS%%.*}" -lt 13 ] 2>/dev/null; then
   die "jusage's app needs macOS 13 or newer (this Mac has $MACOS). On this Mac run: install.sh --from-source ~/jusage"
 fi
 
-# ---------------------------------------------------------------- 1. tools (Python comes with the Command Line Tools)
 bold "jusage: Claude Code usage, per account, per person"
 if xcode-select -p >/dev/null 2>&1; then
   ok "Command Line Tools"
@@ -112,37 +89,74 @@ else
   done
   ok "Command Line Tools installed"
 fi
-PY="$(python3 -c 'import sys, sqlite3, json
-if sys.version_info < (3, 9): sys.exit(1)
-print(sys.executable)' 2>/dev/null)" || PY=""
-[ -n "$PY" ] && [ -x "$PY" ] || die "Python 3.9 or newer with sqlite3 was not found. Install the Command Line Tools or Python from python.org, then run this installer again."
+good_python() {
+  [ -x "$1" ] && "$1" -c 'import sys, sqlite3, json
+sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+}
+PY=""
+IFS=: read -r -a PYTHONS <<< "${JUSAGE_PYTHONS:-/opt/homebrew/bin/python3:/usr/local/bin/python3:/usr/bin/python3:$(command -v python3)}"
+for candidate in "${PYTHONS[@]}"; do
+  if good_python "$candidate"; then PY="$candidate"; break; fi
+done
+[ -n "$PY" ] || die "Python 3.9 or newer with sqlite3 was not found. Install the Command Line Tools or Python from python.org, then run this installer again."
 ok "python3 $("$PY" -c 'import platform; print(platform.python_version())')"
 
-# ---------------------------------------------------------------- helpers
-resolve_loose() {   # real path of a folder that may not exist yet (the nearest existing parent is resolved)
+resolve_loose() {
   local p="$1" tail=""
   case "$p" in "~"|"~/"*) p="$HOME${p#"~"}" ;; esac
   case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
   while [ ! -d "$p" ]; do tail="/$(basename "$p")$tail"; p="$(dirname "$p")"; done
   printf '%s%s' "$(cd -P "$p" && pwd)" "$tail"
 }
+app_pids() { pgrep -U "$(id -u)" -x "[Jj]usage"; }
+app_gone_within() {
+  local n=0
+  while app_pids >/dev/null 2>&1; do
+    n=$((n + 1)); [ "$n" -le "$1" ] || return 1
+    sleep 1
+  done
+}
+quit_running_app() {
+  app_pids >/dev/null 2>&1 || return 0
+  osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 &
+  if ! app_gone_within "${JUSAGE_QUIT_WAIT:-10}"; then
+    app_pids | xargs kill -TERM >>"$LOG" 2>&1
+    app_gone_within "${JUSAGE_QUIT_WAIT:-10}" || die "jusage is still running. Quit it from the menu bar, then run this installer again."
+  fi
+  ok "quit the running jusage"
+}
+old_checkouts() {
+  printf '%s\n' "$HOME/jusage"
+  [ ! -f "$FINAL/Contents/Info.plist" ] || plutil -extract JusageScriptDir raw -o - "$FINAL/Contents/Info.plist" 2>/dev/null
+  sed -n "s/^alias jusage=['\"]*\(.*\)\/jusage['\"]*$/\1/p" "$HOME/.zshrc" "$HOME/.bashrc" 2>/dev/null | sed "s#^\$HOME#$HOME#"
+}
+retire_checkout() {
+  local dir="$1" quoted
+  [ -f "$dir/jusage" ] && { [ -f "$dir/claude_usage.py" ] || [ -f "$dir/engine/claude_usage.py" ]; } || return 0
+  case "$dir" in */Contents/Resources/*) return 0 ;; esac
+  quoted="'${CLI//\'/$QUOTE}'"
+  printf '#!/bin/bash\nexec %s "$@"\n' "$quoted" > "$dir/.jusage.new" && chmod 755 "$dir/.jusage.new" \
+    && mv -f "$dir/.jusage.new" "$dir/jusage" || die "Could not point the old jusage in $dir at the new one."
+  if [ -f "$dir/claude_usage.py" ]; then
+    printf '#!/usr/bin/env python3\nimport os, sys\nCLI = %s\nos.execv("/bin/bash", ["/bin/bash", CLI] + sys.argv[1:])\n' \
+      "$("$PY" -c 'import sys; print(ascii(sys.argv[1]))' "$CLI")" > "$dir/.claude_usage.new" && chmod 755 "$dir/.claude_usage.new" \
+      && mv -f "$dir/.claude_usage.new" "$dir/claude_usage.py" || die "Could not point the old engine in $dir at the new one."
+  fi
+  if [ -d "$dir/jusage.app" ]; then trash_path "$dir/jusage.app" >>"$LOG" 2>&1 || warn "Could not move the old app copy ($dir/jusage.app) to the Trash; remove it by hand."; fi
+  ok "the old jusage in $dir now runs the new one"
+}
 trash_path() {
   if [ -n "${JUSAGE_TRASH:-}" ]; then "$JUSAGE_TRASH" "$1"
   elif [ -x /usr/bin/trash ]; then /usr/bin/trash "$1"
   else osascript -e "tell application \"Finder\" to delete POSIX file \"$1\"" >/dev/null; fi
 }
-# signed_by_team <path>: notarized by somebody is not enough (a hijacked release could be anyone's
-# paid account). The signature must satisfy a requirement naming TEAM_ID, and codesign's own report
-# of the signer must say that team too.
 signed_by_team() {
   codesign --verify --strict -R="$TEAM_REQ" "$1" >>"$LOG" 2>&1 || return 1
   [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p')" = "$TEAM_ID" ]
 }
-# The engine runs with -B so no bytecode is written into a signed app bundle.
 engine()     { "$PY" -B -E -s "$ENGINE_DIR/claude_usage.py" "$@" >>"$LOG" 2>&1; }
 engine_out() { "$PY" -B -E -s "$ENGINE_DIR/claude_usage.py" "$@" 2>>"$LOG"; }
 
-# ---------------------------------------------------------------- 2. the code: the notarized app, or a source checkout
 APP=""
 if [ -n "$SOURCE_DIR" ]; then
   command -v git >/dev/null 2>&1 || die "git was not found. Install the Command Line Tools, then run this installer again."
@@ -193,21 +207,19 @@ else
     mkdir -p "$APPS" || die "Could not create $APPS."
     warn "/Applications is not writable here, so jusage goes to ~/Applications ($APPS)"
   fi
-  # quit the running app first: `open` would just re-activate the old binary
-  if pgrep -x Jusage >/dev/null 2>&1; then
-    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1
-    n=0
-    while pgrep -x Jusage >/dev/null 2>&1; do
-      n=$((n + 1)); [ "$n" -le 20 ] || die "jusage is still running. Quit it from the menu bar, then run this installer again."
-      sleep 1
-    done
-    ok "quit the running jusage"
-  fi
   FINAL="$APPS/jusage.app"; STAGING="$APPS/.jusage.app.installing"; OLD="$APPS/.jusage.app.old"
+  HAVE=""
+  [ ! -f "$FINAL/Contents/Info.plist" ] || HAVE="$(plutil -extract CFBundleShortVersionString raw -o - "$FINAL/Contents/Info.plist" 2>/dev/null)" || HAVE=""
+  if [ -n "$HAVE" ] && [ "$HAVE" != "$NEW_VER" ] && [ "$(printf '%s\n%s\n' "$HAVE" "$NEW_VER" | sort -V | tail -1)" = "$HAVE" ]; then
+    ok "jusage $HAVE is installed and newer than the latest release ($NEW_VER): nothing to do"
+    exit 0
+  fi
+  quit_running_app
   for d in "$STAGING" "$OLD"; do
     [ ! -e "$d" ] || trash_path "$d" >>"$LOG" 2>&1 || die "Could not clear the leftover $d."
   done
   ditto "$MNT/jusage.app" "$STAGING" >>"$LOG" 2>&1 || { trash_path "$STAGING" >/dev/null 2>&1; die "Could not copy the app into $APPS."; }
+  OLD_CHECKOUTS="$(old_checkouts | sort -u)"
   if [ -e "$FINAL" ]; then mv "$FINAL" "$OLD" || { trash_path "$STAGING" >/dev/null 2>&1; die "Could not move the old jusage.app aside."; }; fi
   if ! mv "$STAGING" "$FINAL"; then
     [ ! -e "$OLD" ] || mv "$OLD" "$FINAL"
@@ -227,18 +239,16 @@ else
   warn "no ~/.claude*/projects yet: everything shows zero until Claude Code has run on this Mac"
 fi
 
-# ---------------------------------------------------------------- 3. Python for the command and the status line
-# (an app that is about to open records it itself from --set-python)
-if [ -z "$APP" ] || [ -n "$NO_LAUNCH" ]; then
-  engine config python "$PY" || die "Could not record Python ($PY) for jusage."
-  ok "recorded Python: $PY"
-fi
+engine config python "$PY" || die "Could not record Python ($PY) for jusage."
+ok "recorded Python: $PY"
 
-# ---------------------------------------------------------------- 4. first scan
+while IFS= read -r dir; do
+  [ -z "$dir" ] || retire_checkout "$dir"
+done <<< "$OLD_CHECKOUTS"
+
 engine scan || die "The first scan failed."
 ok "first scan done (reads your transcripts locally; nothing leaves this Mac)"
 
-# ---------------------------------------------------------------- 5. name + sharing
 if [ -z "$USER_NAME" ] && [ -z "$(engine_out config get user)" ]; then
   USER_NAME="$(id -F 2>/dev/null | awk '{print $1}')"; USER_NAME="${USER_NAME:-$(whoami)}"
 fi
@@ -254,25 +264,18 @@ else
     ok "your name for the others: $USER_NAME  (change it: jusage set-user <name>)"
   fi
   if [ -n "$PROJECTS" ]; then
-    # `share --projects` remembers the choice and then stops because no shared folder is set yet: the one
-    # expected refusal. The remembered value is what is checked.
     engine share --projects
     [ "$(engine_out config get share_projects)" = "true" ] || die "Could not remember --projects."
     ok "project names will be shared once you pick a shared folder (jusage share --reports <folder>)"
   fi
 fi
 
-# ---------------------------------------------------------------- 6. open the app
 if [ -n "$APP" ] && [ -z "$NO_LAUNCH" ]; then
   open -a "$APP" --args --set-python "$PY" >>"$LOG" 2>&1 || die "Could not open $APP."
   ok "opened: look for it at the right of the menu bar ('Open at login' is inside)"
 fi
 
-# ---------------------------------------------------------------- 7. the `jusage` command
-# The alias carries its own quotes; a ' in the path is escaped; the replacement goes through the environment
-# so no character of the path is ever interpreted by sed or awk.
 case "$CLI" in *'$'*|*'`'*|*'"'*|*'\'*) die "The jusage folder must not contain \$, \`, \" or \\ (the alias would run them): $CLI" ;; esac
-QUOTE="'\\''"
 ALIAS_LINE="alias jusage='\"${CLI//\'/$QUOTE}\"'"
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
   [ "$rc" = "$HOME/.bashrc" ] && [ ! -f "$rc" ] && continue

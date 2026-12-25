@@ -356,7 +356,7 @@ class Run:
                 return feed.NO_SPLIT
             if split is None:
                 return feed.NO_SPLIT
-            return feed.SplitView(split.to_feed(), list(split.missing))
+            return feed.SplitView(split.to_feed(), list(split.missing), split.silent)
 
         return view
 

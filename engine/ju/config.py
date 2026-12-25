@@ -283,12 +283,14 @@ def reports_dir(cfg: Config, flag: Optional[str], create: bool) -> Path:
     chosen = flag or cfg.reports_dir
     if not chosen:
         raise ConfigError("No shared folder is set; pass --reports <folder>")
-    path = Path(os.path.expanduser(chosen))
+    path = Path(os.path.abspath(os.path.expanduser(chosen)))
     if path.exists() and not path.is_dir():
         raise ConfigError(f"Shared folder {path} is not a folder")
     if not path.exists():
         if not create:
             raise ConfigError(f"Shared folder {path} is missing; pass --reports to create it")
+        if not path.parent.parent.is_dir():
+            raise ConfigError(f"{path.parent.parent} does not exist, so {path} was not created; check the path")
         path.mkdir(parents=True, exist_ok=True)
     if flag and not cfg.frozen:
         cfg.reports_dir = str(path)
