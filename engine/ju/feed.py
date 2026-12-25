@@ -16,7 +16,7 @@ The engine never filters for display: every account is in the feed, hidden or no
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence

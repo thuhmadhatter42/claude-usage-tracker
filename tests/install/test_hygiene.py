@@ -90,15 +90,15 @@ class Hygiene(unittest.TestCase):
 
 class Legacy(unittest.TestCase):
     """Review-security 5: the 0.1.39 engine, dashboard and menu bar app (replaced by engine/,
-    engine/ju/dash/ and app/ per SCORE) are gone, so a 0.1.x `jusage upgrade` finds no menubar/
-    to build and copy over /Applications. Root `jusage` stays only as a shim to the 0.2.0 command,
+    engine/ju/dash/ and app/ per SCORE) are gone. menubar/build.sh stays only to hand a 0.1.x
+    `jusage upgrade` to install.sh. Root `jusage` stays only as a shim to the 0.2.0 command,
     so the `alias jusage=` an 0.1.x install wrote keeps working."""
 
     def test_replaced_0_1_files_are_not_tracked(self):
         names = subprocess.run(["git", "-C", str(ROOT), "ls-files"], check=True,
                                capture_output=True, text=True).stdout.splitlines()
         gone = ("claude_usage.py", "dashboard.py", "pricing.json", "themes.json")
-        self.assertEqual([n for n in names if n in gone or n.startswith("menubar/")], [])
+        self.assertEqual([n for n in names if n in gone or n.startswith("menubar/")], ["menubar/build.sh"])
 
     def test_root_jusage_is_a_shim_to_the_engine_command(self):
         text = (ROOT / "jusage").read_text()

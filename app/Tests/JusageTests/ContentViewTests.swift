@@ -15,7 +15,7 @@ final class ContentViewTests: XCTestCase {
         XCTAssertTrue(h.dashboard)
 
         model.runStarted()
-        XCTAssertEqual(HeaderModel.make(model: model, time: ViewFixture.time()).trailing, .spinner)
+        XCTAssertEqual(HeaderModel.make(model: model, time: ViewFixture.time()).trailing, .none)
     }
 
     func testBeforeAnyFeed() {

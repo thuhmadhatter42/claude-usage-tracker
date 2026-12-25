@@ -356,7 +356,8 @@ class Run:
                 return feed.NO_SPLIT
             if split is None:
                 return feed.NO_SPLIT
-            return feed.SplitView(split.to_feed(), list(split.missing), split.silent)
+            alone = len(split.parts) < 2 and (split.missing or split.silent)
+            return feed.SplitView(None if alone else split.to_feed(), list(split.missing), split.silent)
 
         return view
 

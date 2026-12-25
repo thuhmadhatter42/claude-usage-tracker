@@ -481,6 +481,15 @@ while [ $# -gt 0 ]; do case "$1" in --download-url-prefix) prefix="$2"; shift 2;
         xml = (self.dl / "appcast.xml").read_text()
         self.assertRegex(xml, r'url="https://github\.com/[^"]+/releases/download/CUT-' + re.escape(h.VERSION) + r"/jusage-" + re.escape(h.VERSION) + r'\.dmg"')
 
+    def test_no_delta_links_in_the_feed(self):
+        self.dl.mkdir()
+        (self.dl / "appcast.xml").write_text("<rss/>")
+        tool = self.sparkle / "generate_appcast"
+        tool.write_text(tool.read_text().replace("<item>", "<item><sparkle:deltas>\n<enclosure url=\\\"x.delta\\\"/>\n</sparkle:deltas>"))
+        rc, out = self.appcast(self.dmg)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("delta", (self.dl / "appcast.xml").read_text())
+
     def test_unstapled_refused(self):
         (self.tmp / "unstapled").write_text("")
         rc, out = self.appcast(self.dmg)

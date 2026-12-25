@@ -22,6 +22,7 @@
        Until then the value is a placeholder and Help > Run Doctor says FAIL on Updates. -->
   <key>SUPublicEDKey</key><string>iqXNbMV+FXNnmV01w/0fwxHH1ZjqnyAAxeG4eCSzi7s=</string>
   <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUAutomaticallyUpdate</key><true/>
   <key>SUScheduledCheckInterval</key><integer>86400</integer>
 </dict>
 </plist>

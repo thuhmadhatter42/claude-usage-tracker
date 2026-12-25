@@ -1,7 +1,7 @@
 """D2 sections: one function per section, each renders alone from one DashModel."""
 import re
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from ju import formats
 from ju.dash import sections
@@ -165,6 +165,13 @@ class Redesign(unittest.TestCase):
         ss = {"current": None, "last": 3.0, "median7": 2.0, "list": [], "as_of": at(seconds=-60)}
         live = {U1: account(meters=[meter("weekly")], session_share=ss)}
         self.assertNotIn("This session", sections.plan_meters(build([report(live=live)])))
+
+    def test_an_old_report_shows_its_date_and_a_new_one_its_time(self):
+        old = datetime(2026, 10, 7, 19, 0, tzinfo=timezone.utc)
+        h = sections.since_html(old.isoformat(), old + timedelta(days=78))
+        self.assertIn(">Oct 7<", h)
+        self.assertNotIn("data-clock", h)
+        self.assertIn("data-clock", sections.since_html(old.isoformat(), old + timedelta(days=2)))
 
     def test_person_with_no_use_is_one_line(self):
         h = sections.today_panels(build([report(), report(user="Lee", install_id="c3d4", days={})]))

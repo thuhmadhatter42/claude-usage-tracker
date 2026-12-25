@@ -673,6 +673,15 @@ class SplitTests(FolderCase):
         s2 = self.split(self.meter(), [], reports)
         self.assertEqual((s2.parts, s2.missing), ([], ["Old"]))
 
+    def test_a_report_older_than_the_period_is_silent_with_its_date(self):
+        own = [block(datetime(2026, 11, 26, 15, 0, tzinfo=UTC), usd=10.0)]
+        reports = self.reports(**{"Lee@m-c3d4.json": peer(
+            blocks={UUID_A: [block(datetime(2026, 11, 26, 13, 0, tzinfo=UTC), usd=50.0)]})})
+        later = NOW + timedelta(days=9)
+        s = self.split(self.meter("weekly", later + timedelta(days=1)), own, reports, now=later)
+        self.assertEqual(s.silent, {"Lee": reports[0].generated})
+        self.assertEqual(self.split(self.meter(), own, reports).silent, {})
+
     def test_0_1_39_report_splits_through_its_account_ids(self):
         # 08:00-08:00 is 16:00Z: window 16:00..21:00Z, now 18:00Z, period 15:00..20:00Z: 2h of 2h run = full
         own = [block(datetime(2026, 11, 26, 16, 0, tzinfo=UTC), usd=20.0)]

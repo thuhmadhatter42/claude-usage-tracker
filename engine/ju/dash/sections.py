@@ -26,6 +26,13 @@ def clock_html(iso_text: str, now: datetime) -> str:
             f'{esc(formats.clock(parse_iso(iso_text), now, True))}</time>')
 
 
+def since_html(iso_text: str, now: datetime) -> str:
+    at = parse_iso(iso_text)
+    if (now - at).days < 6:
+        return clock_html(iso_text, now)
+    return f'<time datetime="{esc(iso_text)}">{esc(formats.month_day(at))}</time>'
+
+
 def _day_tokens(a: dict) -> int:
     return sum(a.get(k, 0) for k in COLS)
 
@@ -231,7 +238,7 @@ def _chart(title, cid, days, series, table) -> dict:
 def _person_row(p: Person, model: DashModel) -> str:
     cls = "panel today person idle" + (" stale" if model.stale(p.generated) else "")
     return (f"<section class='{cls}' data-k='person:{esc(p.pid)}' data-read-at=\"{esc(p.generated)}\">"
-            f"<div class='who'><b>{esc(p.user)}</b><span>no use since {clock_html(p.generated, model.now)}</span></div></section>")
+            f"<div class='who'><b>{esc(p.user)}</b><span>no use since {since_html(p.generated, model.now)}</span></div></section>")
 
 
 def today_panels(model: DashModel) -> str:
@@ -293,7 +300,7 @@ def today_panels(model: DashModel) -> str:
                 f"<span>30 days <b>{formats.tokens(t30)}</b> {_api(c30)}</span></div>")
         cls = "panel today person" + (" stale" if model.stale(p.generated) else "")
         out.append(f"<section class='{cls}' data-k='person:{esc(p.pid)}' data-read-at=\"{esc(p.generated)}\">"
-                   f"<div class='who'><b>{esc(p.user)}</b><span>{esc(', '.join(p.hosts))} · report {clock_html(p.generated, model.now)}</span></div>"
+                   f"<div class='who'><b>{esc(p.user)}</b><span>{esc(', '.join(p.hosts))} · report {since_html(p.generated, model.now)}</span></div>"
                    f"<div class='stats'>{stats}</div>{split}{span}</section>")
     return "".join(out)
 

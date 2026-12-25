@@ -3,49 +3,38 @@ import Foundation
 import Sparkle
 import SwiftUI
 
-// UPDATE CHECK: Sparkle 2, the standard window. App menu > Check for Updates…, one silent check per launch.
-// Lifted from Beat Key (app/Sources/Orion/Updater.swift); The Kitchen does the same from ObjC (kshell.m).
-// The feed, the public key and the daily automatic check are in Info.plist (README.md has the four keys):
-//   SUFeedURL, SUPublicEDKey, SUEnableAutomaticChecks, SUScheduledCheckInterval
-// Needs the Sparkle package (https://github.com/sparkle-project/Sparkle, 2.x) and Sparkle.framework in
-// Contents/Frameworks, signed by the release script.
-
-final class AppUpdater: ObservableObject {
+final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     @Published private(set) var canCheck = false
-    private let controller: SPUStandardUpdaterController?
+    var isBusy: () -> Bool = { false }
+    private var controller: SPUStandardUpdaterController?
     private let launchCheck: Bool
+    private let retryAfter: TimeInterval
+    private var install: (() -> Void)?
+    private var checkedAtLaunch = false
 
-    /// No updater when the process is not a bundled app that carries a feed (`swift run`, tests):
-    /// Sparkle would only show an error there.
-    init(bundle: Bundle = .main) {
+    init(bundle: Bundle = .main, retryAfter: TimeInterval = 30) {
         launchCheck = AppUpdater.launchCheckAllowed(bundle: bundle)
+        self.retryAfter = retryAfter
+        super.init()
         guard AppUpdater.isUpdatable(bundle: bundle) else {
-            controller = nil
             AppLog.shared.info("update", "no updater: not a bundled app with SUFeedURL")
             return
         }
-        let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         controller = c
         c.updater.publisher(for: \.canCheckForUpdates).receive(on: DispatchQueue.main).assign(to: &$canCheck)
-        AppLog.shared.info("update", "Sparkle, feed \(c.updater.feedURL?.absoluteString ?? "none"), automatic checks \(c.updater.automaticallyChecksForUpdates ? "on" : "off")")
+        AppLog.shared.info("update", "Sparkle, feed \(c.updater.feedURL?.absoluteString ?? "none"), automatic checks \(c.updater.automaticallyChecksForUpdates ? "on" : "off"), installs by itself \(c.updater.automaticallyDownloadsUpdates ? "on" : "off")")
     }
 
     static func isUpdatable(bundle: Bundle) -> Bool {
         bundle.bundleURL.pathExtension == "app" && bundle.object(forInfoDictionaryKey: "SUFeedURL") is String
     }
 
-    /// No launch check for a `.dev` bundle (it would offer to replace itself with the release) or when the
-    /// plist turns automatic checks off (`build-app.sh --dev` does).
     static func launchCheckAllowed(bundle: Bundle) -> Bool {
         if (bundle.bundleIdentifier ?? "").hasSuffix(".dev") { return false }
         return (bundle.object(forInfoDictionaryKey: "SUEnableAutomaticChecks") as? Bool) != false
     }
 
-    private var checkedAtLaunch = false
-
-    /// Once per launch: Sparkle's silent check (its own scheduled check waits out the 24 h interval, so an app
-    /// opened an hour after the last check would not look). Shows a window only when a newer version exists;
-    /// "up to date" and errors stay silent. Same updater as the menu item.
     func checkInBackgroundAtLaunch() {
         guard !checkedAtLaunch else { return }
         checkedAtLaunch = true
@@ -61,7 +50,6 @@ final class AppUpdater: ObservableObject {
         c.updater.checkForUpdatesInBackground()
     }
 
-    /// A user-initiated check: Sparkle shows "up to date", the update offer, or the error.
     func checkForUpdates() {
         DispatchQueue.main.async {
             guard let c = self.controller, c.updater.canCheckForUpdates else {
@@ -72,9 +60,37 @@ final class AppUpdater: ObservableObject {
             c.checkForUpdates(nil)
         }
     }
+
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                 immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
+        downloaded(version: item.displayVersionString, install: immediateInstallHandler)
+        return true
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        let e = error as NSError
+        if e.domain == SUSparkleErrorDomain, e.code == Int(SUError.noUpdateError.rawValue) { return }
+        AppLog.shared.warn("update", "update stopped: \(e.localizedDescription) (\(e.domain) \(e.code))")
+    }
+
+    func downloaded(version: String, install: @escaping () -> Void) {
+        AppLog.shared.info("update", "\(version) is downloaded and checked")
+        self.install = install
+        DispatchQueue.main.async { self.installWhenIdle() }
+    }
+
+    private func installWhenIdle() {
+        guard let install else { return }
+        if isBusy() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + retryAfter) { [weak self] in self?.installWhenIdle() }
+            return
+        }
+        self.install = nil
+        AppLog.shared.info("update", "installing the update and reopening")
+        install()
+    }
 }
 
-/// The menu item; its own view so the disabled state follows the updater.
 struct CheckForUpdatesButton: View {
     @ObservedObject var updater: AppUpdater
     var body: some View {
@@ -83,9 +99,6 @@ struct CheckForUpdatesButton: View {
     }
 }
 
-/// App menu > Check for Updates… (after About). The app owns ONE AppUpdater and hands it in:
-///   @StateObject private var updater = AppUpdater()
-///   .commands { UpdateCommands(updater: updater) }      and   .onAppear { updater.checkInBackgroundAtLaunch() }
 struct UpdateCommands: Commands {
     @ObservedObject var updater: AppUpdater
     var body: some Commands {

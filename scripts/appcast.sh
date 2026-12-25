@@ -67,8 +67,9 @@ else
   STAGE="$(mktemp -d "${TMPDIR:-/tmp}/appcast.XXXXXX")"; trap 'rm -rf "$STAGE"' EXIT
   find "$DOWNLOADS" -maxdepth 1 -name "$APP_NAME-[0-9]*.dmg" -exec cp -p {} "$STAGE/" \;
   [ -f "$DOWNLOADS/appcast.xml" ] && cp -p "$DOWNLOADS/appcast.xml" "$STAGE/"
-  "$TOOLS/generate_appcast" --account "$SPARKLE_ACCOUNT" --download-url-prefix "$DOWNLOAD_PREFIX" "$STAGE" || die "generate_appcast failed"
+  "$TOOLS/generate_appcast" --account "$SPARKLE_ACCOUNT" --maximum-deltas 0 --download-url-prefix "$DOWNLOAD_PREFIX" "$STAGE" || die "generate_appcast failed"
   [ -s "$STAGE/appcast.xml" ] || die "generate_appcast wrote no appcast.xml"
+  perl -0pi -e 's#\s*<sparkle:deltas>.*?</sparkle:deltas>##gs' "$STAGE/appcast.xml"
   if [ -n "${RELEASE_TAG_PREFIX:-}" ]; then
     esc="$(printf '%s' "$DOWNLOAD_PREFIX" | sed 's/[][\.*^$#|&]/\\&/g')"
     sed -E "s#url=\"${esc}($APP_NAME-([0-9]+\\.[0-9]+\\.[0-9]+)\\.dmg)\"#url=\"${DOWNLOAD_PREFIX}${RELEASE_TAG_PREFIX}-\\2/\\1\"#g" "$STAGE/appcast.xml" > "$STAGE/appcast.rewritten"

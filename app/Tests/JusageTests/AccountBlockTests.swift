@@ -50,6 +50,11 @@ final class AccountBlockTests: XCTestCase {
         XCTAssertEqual(block(f, 0).missingLines, [])
     }
 
+    func testSilentPersonShowsTheDateOfTheLastReport() throws {
+        let f = try ViewFixture.feed { a in a[1]["silent_people"] = [["user": "Lee", "since": "2026-10-07T19:00:00Z"]] }
+        XCTAssertEqual(block(f, 1).missingLines, ["Lee: no report since Oct 7"])
+    }
+
     func testSessionShareLine() throws {
         let s = block(try Fixture.feed(), 0).share!
         XCTAssertEqual(s.text, "This session: 4% of the week · last: 11%")

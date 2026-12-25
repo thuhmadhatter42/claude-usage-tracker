@@ -62,6 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 log: log)
         panelWindow.onResignKey = { [unowned self] in self.panel.didResignKey() }
 
+        updater.isBusy = { [unowned self] in
+            self.panel.isShown || NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+        }
+
         observers = Observers(workspace: NSWorkspace.shared.notificationCenter, app: .default,
                               request: { [unowned self] t in self.scheduler?.request(t) },
                               layoutChanged: { [unowned self] in

@@ -119,6 +119,22 @@ class LedgerDbTests(unittest.TestCase):
         self.assertEqual(c.execute("SELECT account FROM records WHERE key='t1'").fetchone()[0],
                          "/Volumes/X/.claude")
 
+    def test_rows_an_old_copy_adds_after_the_move_join_their_account(self):
+        make_v2(self.state)
+        ledger_db.open_db(self.state, folders=self.folders, log=self.log).close()
+        name = Path(self.folders[0]).name
+        old = sqlite3.connect(self.state / "usage.db")
+        old.execute("INSERT INTO records (key, ts, day, account, model, project, session, input, cache_5m,"
+                    " cache_1h, cache_read, output) VALUES ('late', '2026-11-26T10:00:00Z', '2026-11-26', ?,"
+                    " 'm', 'p', 's', 1, 0, 0, 0, 1)", (name,))
+        old.commit()
+        old.close()
+        c = ledger_db.open_db(self.state, folders=self.folders, log=self.log)
+        c.close()
+        again = sqlite3.connect(self.state / "usage.db")
+        self.addCleanup(again.close)
+        self.assertEqual(again.execute("SELECT account FROM records WHERE key='late'").fetchone()[0], self.folders[0])
+
     def test_ladder_from_version_0_and_1_climbs(self):
         for v in (0, 1):
             with self.subTest(version=v):

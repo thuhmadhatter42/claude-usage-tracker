@@ -11,6 +11,20 @@ final class UpdaterTests: XCTestCase {
         u.checkForUpdates()                  // a no-op, logged
     }
 
+    func testADownloadedUpdateInstallsOnceWhenNothingIsOpen() {
+        let u = AppUpdater(bundle: Bundle(for: UpdaterTests.self), retryAfter: 0.05)
+        var busy = true, installs = 0
+        u.isBusy = { busy }
+        let installed = expectation(description: "installed")
+        u.downloaded(version: "9.9.9") { installs += 1; installed.fulfill() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(installs, 0)
+        busy = false
+        wait(for: [installed], timeout: 5)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(installs, 1)
+    }
+
     private func bundle(id: String, automatic: Bool?) throws -> Bundle {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("upd-\(UUID().uuidString).app")
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("Contents"), withIntermediateDirectories: true)
@@ -42,6 +56,7 @@ final class UpdaterTests: XCTestCase {
         let key = try XCTUnwrap(plist["SUPublicEDKey"] as? String, "SUPublicEDKey missing")
         XCTAssertEqual(Data(base64Encoded: key)?.count, 32, "an Ed25519 public key is 32 bytes")
         XCTAssertEqual(plist["SUEnableAutomaticChecks"] as? Bool, true)
+        XCTAssertEqual(plist["SUAutomaticallyUpdate"] as? Bool, true)
         XCTAssertEqual(plist["SUScheduledCheckInterval"] as? Int, 86400)
     }
 }

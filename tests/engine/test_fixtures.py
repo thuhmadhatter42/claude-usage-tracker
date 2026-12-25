@@ -219,7 +219,7 @@ class FeedFixtureTests(unittest.TestCase):
     TOP = ["schema", "version", "generated", "next_due", "rules", "me", "accounts", "totals", "windows",
            "models", "projects", "projects_today", "months", "people", "agents", "statusline", "dashboard", "share", "notes"]
     ACCOUNT = ["key", "number", "email", "uuid", "folders", "weekly_reset", "flags", "warning", "error",
-               "no_session_meter", "meters", "session_share", "missing_people"]
+               "no_session_meter", "meters", "session_share", "missing_people", "silent_people"]
     METER = ["id", "name", "pct", "resets_at", "read_at", "source", "period_s", "disagree", "pace", "split"]
     PACE = ["e", "landing", "state", "forecast", "runs_out", "reset_due", "words"]
 

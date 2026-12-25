@@ -11,6 +11,7 @@ import plistlib
 import shutil
 import stat
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -298,6 +299,66 @@ class TestDownloadInstall(Installer):
         self.assertTrue(any((p / "marker").exists() for p in self.trashed.iterdir()))
         self.assertEqual([p.name for p in self.apps.iterdir()], ["jusage.app"], "no hidden leftovers")
         self.assertEqual((self.home / ".zshrc").read_text().count("alias jusage="), 1)
+
+    def test_the_old_app_is_asked_for_in_either_case_and_stopped_if_it_will_not_quit(self):
+        killed = self.tmp / "killed"
+        h.write_exe(self.stubs / "pgrep", f"#!/bin/bash\necho \"pgrep $*\" >> '{self.calls}'\n[ -e '{killed}' ] && exit 1\necho 4242\n")
+        h.write_exe(self.stubs / "xargs", f"#!/bin/bash\ntouch '{killed}'\n")
+        rc, out = self.install("--no-launch", JUSAGE_QUIT_WAIT="1")
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(self.calls.read_text(), r"pgrep -U \d+ -x \[Jj\]usage")
+        self.assertTrue(killed.exists())
+
+    def test_python_is_recorded_before_the_app_opens(self):
+        self.assertEqual(self.install()[0], 0)
+        self.assertTrue(os.path.isabs(self.engine("config", "get", "python")))
+
+    def test_the_first_good_python_in_the_list_is_recorded_by_its_own_path(self):
+        link = self.tmp / "stable" / "python3"
+        link.parent.mkdir()
+        link.symlink_to(sys.executable)
+        rc, out = self.install("--no-launch", JUSAGE_PYTHONS=f"/nowhere/python3:{link}")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.engine("config", "get", "python"), str(link))
+
+    def test_a_newer_installed_app_is_left_alone(self):
+        self.assertEqual(self.install("--no-launch")[0], 0)
+        info = self.apps / "jusage.app" / "Contents" / "Info.plist"
+        subprocess.run(["plutil", "-replace", "CFBundleShortVersionString", "-string", "99.0.0", str(info)], check=True)
+        rc, out = self.install("--no-launch")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("nothing to do", out)
+        self.assertIn(b"99.0.0", info.read_bytes())
+
+    def old_checkout(self, where):
+        where.mkdir(parents=True)
+        (where / "claude_usage.py").write_text("raise SystemExit('old engine ran')\n")
+        h.write_exe(where / "jusage", "#!/bin/bash\necho old command ran\n")
+        (where / "jusage.app").mkdir()
+        (self.home / ".zshrc").write_text(f"alias jusage='{where}/jusage'\n")
+
+    def test_the_old_command_and_engine_run_the_new_ones(self):
+        for name in ("jusage", "code/it's here"):
+            with self.subTest(name):
+                where = self.home / name
+                self.old_checkout(where)
+                rc, out = self.install("--no-launch")
+                self.assertEqual(rc, 0, out)
+                env = h.clean_env(self.home)
+                for cmd in (["bash", where / "jusage"], ["python3", where / "claude_usage.py"]):
+                    rc, out = h.run([*cmd, "--version"], env=env)
+                    self.assertEqual((rc, out.strip()), (0, f"jusage {h.VERSION}"))
+                self.assertFalse((where / "jusage.app").exists())
+
+    def test_old_upgrade_command_reaches_the_installer(self):
+        repo = self.tmp / "checkout"
+        (repo / "menubar").mkdir(parents=True)
+        for rel in ("install.sh", "menubar/build.sh"):
+            (repo / rel).write_bytes((h.ROOT / rel).read_bytes())
+        rc, out = h.run(["bash", repo / "menubar" / "build.sh", repo], env=self.env(), cwd=self.tmp)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue((repo / "jusage.app" / "Contents" / "Info.plist").is_file())
+        self.assertTrue((self.apps / "jusage.app").is_dir())
 
     def test_apps_dir_not_writable_goes_to_home_applications(self):
         self.apps.chmod(0o555)

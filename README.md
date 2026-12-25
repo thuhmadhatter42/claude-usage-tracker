@@ -129,7 +129,7 @@ jusage doctor                   # per account: Keychain items tried, identity, f
 jusage menu-json                # the app's feed on stdout (schema 2)
 jusage config get [key]         # also: config read-every <seconds>, config python <path>
 jusage app                      # open the menu bar app
-jusage upgrade                  # app: checks for a signed update; source copy: git pull
+jusage upgrade                  # app: installs the latest signed release; source copy: git pull
 jusage uninstall                # restore status-line commands, open at login off, alias removed, then jusage to the Trash
 jusage --version                # also: jusage help
 ```

@@ -77,7 +77,7 @@ class Wrapper(unittest.TestCase):
         self.log.unlink()
         r = self.run_w(reports="/shared/folder")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.calls()[-2:], ["share", "dashboard --open"])
+        self.assertEqual(self.calls()[-2:], ["share", "dashboard"])
 
     def test_reads_config_as_json(self):
         self.record_python()
@@ -132,7 +132,7 @@ class Wrapper(unittest.TestCase):
         text = WRAPPER.read_text()
         self.assertIn('BUNDLE_ID="com.goatdguild.jusage"', text)
         self.assertIn('/usr/bin/open -b "$BUNDLE_ID"', text)
-        self.assertIn("--check-for-updates", text)
+        self.assertNotIn("--open", text)
         self.assertIn("pull --ff-only", text)
         self.assertIn("statusline off --all", text)            # originals restored before anything moves
         self.assertIn("uninstall.sh", text)

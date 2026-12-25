@@ -13,11 +13,14 @@ final class StatusItemTests: XCTestCase {
         private(set) var title: NSAttributedString?
         private(set) var length: CGFloat = 0
         private(set) var tooltip = ""
+        private(set) var shows = 0
+        var mouseInside = false
         private(set) var removed = false
         private(set) var popped: NSMenu?
         let click: (Bool) -> Void
         init(click: @escaping (Bool) -> Void) { self.click = click }
         func show(title: NSAttributedString, length: CGFloat, tooltip: String) {
+            shows += 1
             self.title = title; self.length = length; self.tooltip = tooltip
         }
         func popUp(_ menu: NSMenu) { popped = menu }
@@ -91,6 +94,24 @@ final class StatusItemTests: XCTestCase {
         XCTAssertEqual(slot.title?.string, "1 37%  2 98%  12%")
         XCTAssertEqual(slot.tooltip, "Session 37%\nSession 98%\nSession 12%\nLast read 20 min ago")
         XCTAssertGreaterThan(slot.length, 0)
+    }
+
+    func testAnUnchangedTitleIsNotTouchedAgain() {
+        let c = controller()
+        c.render(items); c.render(items); c.render(items)
+        XCTAssertEqual(maker.made[0].shows, 1)
+    }
+
+    func testNothingChangesUnderTheMouseUntilItLeaves() {
+        let c = controller()
+        c.render(items)
+        let other = [TitleItem(text: "5%", tag: nil, colour: nil, stale: false, hover: "Session 5%")]
+        maker.made[0].mouseInside = true
+        c.render(other)
+        XCTAssertEqual(maker.made[0].title?.string, "1 37%  2 98%  12%")
+        maker.made[0].mouseInside = false
+        c.render(other)
+        XCTAssertEqual(maker.made[0].title?.string, "5%")
     }
 
     func testWidthFollowsTitleInOnePass() {
