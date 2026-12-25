@@ -327,7 +327,8 @@ class TestDownloadInstall(Installer):
         subprocess.run(["plutil", "-replace", "CFBundleShortVersionString", "-string", "99.0.0", str(info)], check=True)
         rc, out = self.install("--no-launch")
         self.assertEqual(rc, 0, out)
-        self.assertIn("nothing to do", out)
+        self.assertIn("newer than the latest release", out)
+        self.assertIn("recorded Python", out)
         self.assertIn(b"99.0.0", info.read_bytes())
 
     def old_checkout(self, where):

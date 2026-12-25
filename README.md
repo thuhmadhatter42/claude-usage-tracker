@@ -66,6 +66,14 @@ Apple's Command Line Tools (Python 3.9+ ships with them); if they are missing Ap
 opens, you click Install, and the script continues by itself, giving up after 15 minutes if the
 dialog is cancelled. Re-running it upgrades in place; so does `jusage upgrade`.
 
+After that the app updates itself: it looks once a day and at each launch, downloads a signed release,
+and reopens on it when its panel is closed.
+
+**From 0.1.x**, run the same line. The installer quits the old app, puts the new one in its place, and
+points the old copy's `jusage` command at it, so Terminal windows that are already open use the new
+version too. The old copy's folder stays; only its `jusage` and `claude_usage.py` files change. The old
+`jusage upgrade` and `git pull && ./install.sh` end in the same place.
+
 Options, after `bash -s --`:
 
 | Option | Meaning |

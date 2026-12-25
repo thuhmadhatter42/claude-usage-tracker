@@ -134,13 +134,16 @@ retire_checkout() {
   local dir="$1" quoted
   [ -f "$dir/jusage" ] && { [ -f "$dir/claude_usage.py" ] || [ -f "$dir/engine/claude_usage.py" ]; } || return 0
   case "$dir" in */Contents/Resources/*) return 0 ;; esac
+  if [ -e "$dir/.git" ]; then GIT_TERMINAL_PROMPT=0 git -C "$dir" pull --ff-only -q </dev/null >>"$LOG" 2>&1; fi
   quoted="'${CLI//\'/$QUOTE}'"
-  printf '#!/bin/bash\nexec %s "$@"\n' "$quoted" > "$dir/.jusage.new" && chmod 755 "$dir/.jusage.new" \
-    && mv -f "$dir/.jusage.new" "$dir/jusage" || die "Could not point the old jusage in $dir at the new one."
+  if ! { printf '#!/bin/bash\nexec %s "$@"\n' "$quoted" > "$dir/.jusage.new" && chmod 755 "$dir/.jusage.new" && mv -f "$dir/.jusage.new" "$dir/jusage"; } 2>>"$LOG"; then
+    warn "$dir/jusage is still the old version and could not be changed; open a new Terminal window before you use 'jusage'."
+    return 0
+  fi
   if [ -f "$dir/claude_usage.py" ]; then
-    printf '#!/usr/bin/env python3\nimport os, sys\nCLI = %s\nos.execv("/bin/bash", ["/bin/bash", CLI] + sys.argv[1:])\n' \
+    { printf '#!/usr/bin/env python3\nimport os, sys\nCLI = %s\nos.execv("/bin/bash", ["/bin/bash", CLI] + sys.argv[1:])\n' \
       "$("$PY" -c 'import sys; print(ascii(sys.argv[1]))' "$CLI")" > "$dir/.claude_usage.new" && chmod 755 "$dir/.claude_usage.new" \
-      && mv -f "$dir/.claude_usage.new" "$dir/claude_usage.py" || die "Could not point the old engine in $dir at the new one."
+      && mv -f "$dir/.claude_usage.new" "$dir/claude_usage.py"; } 2>>"$LOG" || warn "$dir/claude_usage.py is still the old engine and could not be changed; do not run it."
   fi
   if [ -d "$dir/jusage.app" ]; then trash_path "$dir/jusage.app" >>"$LOG" 2>&1 || warn "Could not move the old app copy ($dir/jusage.app) to the Trash; remove it by hand."; fi
   ok "the old jusage in $dir now runs the new one"
@@ -211,26 +214,27 @@ else
   HAVE=""
   [ ! -f "$FINAL/Contents/Info.plist" ] || HAVE="$(plutil -extract CFBundleShortVersionString raw -o - "$FINAL/Contents/Info.plist" 2>/dev/null)" || HAVE=""
   if [ -n "$HAVE" ] && [ "$HAVE" != "$NEW_VER" ] && [ "$(printf '%s\n%s\n' "$HAVE" "$NEW_VER" | sort -V | tail -1)" = "$HAVE" ]; then
-    ok "jusage $HAVE is installed and newer than the latest release ($NEW_VER): nothing to do"
-    exit 0
+    ok "jusage $HAVE is installed and newer than the latest release ($NEW_VER): kept"
+    NEW_VER="$HAVE"
+  else
+    quit_running_app
+    for d in "$STAGING" "$OLD"; do
+      [ ! -e "$d" ] || trash_path "$d" >>"$LOG" 2>&1 || die "Could not clear the leftover $d."
+    done
+    ditto "$MNT/jusage.app" "$STAGING" >>"$LOG" 2>&1 || { trash_path "$STAGING" >/dev/null 2>&1; die "Could not copy the app into $APPS."; }
+    OLD_CHECKOUTS="$(old_checkouts | sort -u)"
+    if [ -e "$FINAL" ]; then mv "$FINAL" "$OLD" || { trash_path "$STAGING" >/dev/null 2>&1; die "Could not move the old jusage.app aside."; }; fi
+    if ! mv "$STAGING" "$FINAL"; then
+      [ ! -e "$OLD" ] || mv "$OLD" "$FINAL"
+      die "Could not put the new jusage.app in place."
+    fi
+    if [ -e "$OLD" ]; then trash_path "$OLD" >>"$LOG" 2>&1 || warn "Could not move the old app ($OLD) to the Trash; remove it by hand."; fi
+    note installed "app $FINAL version $NEW_VER"
+    ok "installed $FINAL"
   fi
-  quit_running_app
-  for d in "$STAGING" "$OLD"; do
-    [ ! -e "$d" ] || trash_path "$d" >>"$LOG" 2>&1 || die "Could not clear the leftover $d."
-  done
-  ditto "$MNT/jusage.app" "$STAGING" >>"$LOG" 2>&1 || { trash_path "$STAGING" >/dev/null 2>&1; die "Could not copy the app into $APPS."; }
-  OLD_CHECKOUTS="$(old_checkouts | sort -u)"
-  if [ -e "$FINAL" ]; then mv "$FINAL" "$OLD" || { trash_path "$STAGING" >/dev/null 2>&1; die "Could not move the old jusage.app aside."; }; fi
-  if ! mv "$STAGING" "$FINAL"; then
-    [ ! -e "$OLD" ] || mv "$OLD" "$FINAL"
-    die "Could not put the new jusage.app in place."
-  fi
-  if [ -e "$OLD" ]; then trash_path "$OLD" >>"$LOG" 2>&1 || warn "Could not move the old app ($OLD) to the Trash; remove it by hand."; fi
   APP="$FINAL"
   ENGINE_DIR="$APP/Contents/Resources/engine"
   CLI="$ENGINE_DIR/bin/jusage"
-  note installed "app $APP version $NEW_VER"
-  ok "installed $APP"
 fi
 
 if [ -d "$HOME/.claude/projects" ] || /bin/ls -d "$HOME"/.claude*/projects >/dev/null 2>&1; then
