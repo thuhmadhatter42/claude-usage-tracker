@@ -272,7 +272,7 @@ def account_blocks(*, cfg, refresh: RefreshResult, conn, now: datetime,
         ident = _identity(cfg, members)
         uuid = block.uuid if block.uuid is not None else (ident.uuid if ident else None)
         meters, flags, no_session, missing, silent = _meters(acc, view, now, uuid, split_view,
-                                                     _service_read_at(conn, members))
+                                                             _service_read_at(conn, members))
         weekly = next((m for m in meters if m["id"] == "weekly"), None)
         out.append({
             "key": key, "number": accounts.number_for(cfg, key),

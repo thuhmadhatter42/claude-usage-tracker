@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// S17: the panel's content (R-65, R-66, R-169). Header: Today/Month tabs (or "jusage" with no months), the
-/// last successful refresh time, a warning mark after a failed run, refresh / dashboard /
-/// settings buttons bound to their Quick Keys rows, and the "⋯" house menu. Below: the chosen tab.
-/// The host owns the panel's height and scrolling (S13); this view lays out at its natural height.
 enum HeaderTrailing: Equatable {
     case none
     case time(String)
