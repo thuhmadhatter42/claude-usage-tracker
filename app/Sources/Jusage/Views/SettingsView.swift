@@ -1,14 +1,11 @@
 import SwiftUI
 
-/// S22: the Settings tab (R-84, R-85, R-22 UI, R-54, R-159, Amendments). The rows draw in `SettingsRow` order,
-/// so the order the test checks is the order on screen. App settings write through `SettingsStore.update`;
-/// engine settings (cadence, status-line backup) run the engine and show the value the next feed reports.
 enum SettingsRow: String, CaseIterable {
-    case theme, accent, people, accounts
-    case showMeters, showLabels, showMenuBarLabels, showWarnRunsOut, showWindows
-    case showToday, showModels, showProjects, showPeople, showAgents
-    case statusLineBackup, checkEvery, menuBarShows, colourByWorstMeter, openAtLogin, footer, quit
+    case checkEvery, theme, accent, show, people, accounts
+    case statusLineBackup, menuBarShows, showMenuBarLabels, colourByWorstMeter, openAtLogin, footer, quit
 
+    static let showText = "Show in the panel"
+    static let resetText = "Show the usual set"
     static let footerText = "Settings live on this Mac only."
     static let statusLineText = "Use Claude Code's status line as a backup"
 
@@ -141,13 +138,23 @@ struct SettingsView: View {
         Binding(get: { store.settings[keyPath: key] }, set: { v in store.update { $0[keyPath: key] = v } })
     }
 
-    private func section(_ sec: Section) -> Binding<Bool> {
-        Binding(get: { store.settings.isSectionShown(sec) }, set: { on in
-            store.update { st in
-                st.hiddenSections.removeAll { $0 == sec }
-                if !on { st.hiddenSections.append(sec) }
+    private func toggle(_ sw: PanelSwitch) -> some View {
+        Toggle(sw.label, isOn: Binding(get: { sw.isOn(s) }, set: { on in store.update { sw.set(&$0, on) } }))
+            .disabled(!sw.isAvailable(s))
+            .help(sw.isAvailable(s) ? "" : "Needs \(sw.needs?.label ?? "") on.")
+    }
+
+    @ViewBuilder private var showGroups: some View {
+        caption(SettingsRow.showText)
+        ForEach(PanelSwitches.groups(feed: feed)) { g in
+            Fold(id: g.foldId, title: g.title, trailing: g.summary(s), stale: false, open: s.isFoldOpen(g.foldId),
+                 palette: palette, setFold: { id, open in store.update { $0.setFold(id, open: open) } }) {
+                VStack(alignment: .leading, spacing: 6) { ForEach(g.switches) { toggle($0) } }
             }
-        })
+        }
+        if PanelSwitches.isChanged(s) {
+            Button(SettingsRow.resetText) { store.update { PanelSwitches.reset(&$0) } }
+        }
     }
 
     private func caption(_ t: String) -> some View {
@@ -180,10 +187,7 @@ struct SettingsView: View {
                 ForEach(people, id: \.installId) { p in
                     Toggle("\(p.user) · \(p.host)", isOn: Binding(
                         get: { store.settings.isPersonShown(p.installId) },
-                        set: { on in store.update { st in
-                            st.hiddenPeople.removeAll { $0 == p.installId }
-                            if !on { st.hiddenPeople.append(p.installId) }
-                        } }))
+                        set: { on in store.update { $0.setPerson(p.installId, shown: on) } }))
                 }
             }
         case .accounts:
@@ -193,10 +197,7 @@ struct SettingsView: View {
                     HStack {
                         Toggle(a.label, isOn: Binding(
                             get: { store.settings.isAccountShown(a.key) },
-                            set: { on in store.update { st in
-                                st.hiddenAccounts.removeAll { $0 == a.key }
-                                if !on { st.hiddenAccounts.append(a.key) }
-                            } }))
+                            set: { on in store.update { $0.setAccount(a.key, shown: on) } }))
                         .help(a.identity)
                         Spacer()
                         TextField(String(a.number), text: Binding(
@@ -207,29 +208,10 @@ struct SettingsView: View {
                     }
                 }
             }
-        case .showMeters:
-            caption("Show")
-            Toggle("Claude's meters", isOn: section(.meters))
-        case .showLabels:
-            Toggle("Labels", isOn: bind(\.labels))
+        case .show:
+            showGroups
         case .showMenuBarLabels:
             Toggle("Menu bar labels", isOn: bind(\.menuBarLabels))
-        case .showWarnRunsOut:
-            Toggle("Warn when the pace runs out before the reset", isOn: bind(\.warnRunsOut))
-        case .showWindows:
-            Toggle("Open 5-hour windows", isOn: section(.windows))
-        case .showToday:
-            Toggle("Today's totals", isOn: section(.today))
-        case .showModels:
-            Toggle("Busiest models", isOn: section(.models))
-        case .showProjects:
-            Toggle("Busiest projects", isOn: section(.projects))
-        case .showPeople:
-            Toggle("Other people", isOn: section(.people))
-        case .showAgents:
-            if let sources = feed?.agents.sources, !sources.isEmpty {
-                Toggle("Agent usage", isOn: section(.agents))
-            }
         case .statusLineBackup:
             if let accounts = feed?.accounts, !accounts.isEmpty {
                 caption(SettingsRow.statusLineText)

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// S18: "Today 1.4M tokens · $412 API-rate   7d $1,889" (R-77, R-109). Hover: what API-rate means, the unpriced
-/// calls when any, and the age when grey (R-48).
 struct SpendLineModel: Equatable {
     let text: String
     let hover: String
@@ -9,8 +7,18 @@ struct SpendLineModel: Equatable {
 
     static let apiRate = "API-rate equivalent: what these tokens would cost at Anthropic's API prices. Not your bill."
 
-    static func make(today: Feed.Spend, week: Feed.Spend, asOf: Date, staleAfter: TimeInterval, time: DisplayTime) -> SpendLineModel {
-        let text = "Today \(Fmt.tokens(today.tokens ?? 0)) tokens · \(Fmt.usd(today.usd ?? 0)) API-rate   7d \(Fmt.usd(week.usd ?? 0))"
+    static func make(today: Feed.Spend, week: Feed.Spend, asOf: Date, staleAfter: TimeInterval,
+                     settings: AppSettings, time: DisplayTime) -> SpendLineModel? {
+        let todayParts = [
+            settings.isItemShown(.tokensToday) ? "\(Fmt.tokens(today.tokens ?? 0)) tokens" : nil,
+            settings.isItemShown(.costToday) ? "\(Fmt.usd(today.usd ?? 0)) API-rate" : nil,
+        ].compactMap { $0 }
+        let parts = [
+            todayParts.isEmpty ? nil : "Today \(todayParts.joined(separator: " · "))",
+            settings.isItemShown(.costWeek) ? "7d \(Fmt.usd(week.usd ?? 0))" : nil,
+        ].compactMap { $0 }
+        guard !parts.isEmpty else { return nil }
+        let text = parts.joined(separator: "   ")
         var hover = [apiRate]
         let unpriced = (today.unpriced ?? 0)
         if unpriced > 0 { hover.append("\(unpriced) calls on unpriced models, not in $") }

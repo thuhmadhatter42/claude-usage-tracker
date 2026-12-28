@@ -8,19 +8,19 @@ final class ContentViewTests: XCTestCase {
         let model = AppModel(now: Fixture.now)
         model.apply(.ok(try Fixture.data("tests/fixtures/feed-v3.json")), now: Fixture.date("2026-11-26T21:40:00-08:00"))
         model.apply(.failed(line: "Keychain access was denied.", exit: 1), now: Fixture.date("2026-11-26T21:45:00-08:00"))
-        let h = HeaderModel.make(model: model, time: ViewFixture.time(Fixture.date("2026-11-26T21:46:00-08:00")))
+        let h = HeaderModel.make(model: model, settings: AppSettings(), time: ViewFixture.time(Fixture.date("2026-11-26T21:46:00-08:00")))
         XCTAssertEqual(h.trailing, .time("21:40"), "the failed run's time never shows")
         XCTAssertEqual(h.warning, "Keychain access was denied.")
         XCTAssertTrue(h.tabs)
         XCTAssertTrue(h.dashboard)
 
         model.runStarted()
-        XCTAssertEqual(HeaderModel.make(model: model, time: ViewFixture.time(Fixture.date("2026-11-26T21:46:00-08:00"))).trailing,
+        XCTAssertEqual(HeaderModel.make(model: model, settings: AppSettings(), time: ViewFixture.time(Fixture.date("2026-11-26T21:46:00-08:00"))).trailing,
                        .time("21:40"))
     }
 
     func testBeforeAnyFeed() {
-        let h = HeaderModel.make(model: AppModel(now: Fixture.now), time: ViewFixture.time())
+        let h = HeaderModel.make(model: AppModel(now: Fixture.now), settings: AppSettings(), time: ViewFixture.time())
         XCTAssertEqual(h.trailing, .none)
         XCTAssertFalse(h.tabs, "no months: the title says jusage")
         XCTAssertFalse(h.dashboard, "⌘D only when a dashboard exists")
@@ -30,7 +30,7 @@ final class ContentViewTests: XCTestCase {
     func testNoMonthsNoTabs() throws {
         let model = AppModel(now: Fixture.now)
         model.apply(.ok(try Fixture.bytes { j in j["months"] = []; j["dashboard"] = NSNull() }), now: Fixture.now)
-        let h = HeaderModel.make(model: model, time: ViewFixture.time())
+        let h = HeaderModel.make(model: model, settings: AppSettings(), time: ViewFixture.time())
         XCTAssertFalse(h.tabs)
         XCTAssertFalse(h.dashboard)
         XCTAssertEqual(TabNav.shown(.month, hasMonths: false), .today)

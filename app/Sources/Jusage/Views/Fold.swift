@@ -12,9 +12,9 @@ struct Fold<Content: View>: View {
     let id: FoldId
     let title: String
     let trailing: String?
-    /// Greys the header (a stale person).
     let stale: Bool
     let open: Bool
+    var expands = true
     let palette: Palette
     let setFold: (FoldId, Bool) -> Void
     @ViewBuilder let content: () -> Content
@@ -26,8 +26,10 @@ struct Fold<Content: View>: View {
                 withAnimation(.easeInOut(duration: Layout.animation)) { setFold(id, !open) }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                    if expands {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
                     Text(title).font(Layout.body)
                     Spacer(minLength: 6)
                     if let trailing { Text(trailing).font(Layout.small.monospacedDigit()) }
@@ -36,7 +38,8 @@ struct Fold<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if open { content().padding(.leading, 14) }
+            .disabled(!expands)
+            if open, expands { content().padding(.leading, 14) }
         }
         .modifier(AnimationDone(target: open ? 1 : 0, done: services.foldAnimationDone))
     }

@@ -82,7 +82,7 @@ final class AccountBlockTests: XCTestCase {
     func testSpendLine() throws {
         let f = try Fixture.feed()
         let s = SpendLineModel.make(today: f.totals.today, week: f.totals.week, asOf: f.totals.asOf,
-                                    staleAfter: f.rules.staleAfterS, time: ViewFixture.time())
+                                    staleAfter: f.rules.staleAfterS, settings: AppSettings(), time: ViewFixture.time())!
         XCTAssertEqual(s.text, "Today 18.4M tokens · $63.20 API-rate   7d $412")
         XCTAssertTrue(s.hover.hasPrefix("API-rate equivalent: what these tokens would cost at Anthropic's API prices. Not your bill."))
         XCTAssertFalse(s.hover.contains("unpriced"))
@@ -90,7 +90,8 @@ final class AccountBlockTests: XCTestCase {
         var today = f.totals.today
         today = Feed.Spend(tokens: today.tokens, usd: 1889.4, calls: today.calls, unpriced: 3)
         let u = SpendLineModel.make(today: today, week: f.totals.week, asOf: f.totals.asOf,
-                                    staleAfter: f.rules.staleAfterS, time: ViewFixture.time(Fixture.date("2026-11-26T21:55:00-08:00")))
+                                    staleAfter: f.rules.staleAfterS, settings: AppSettings(),
+                                    time: ViewFixture.time(Fixture.date("2026-11-26T21:55:00-08:00")))!
         XCTAssertEqual(u.text, "Today 18.4M tokens · $1,889 API-rate   7d $412")
         XCTAssertTrue(u.hover.contains("3 calls on unpriced models, not in $"))
         XCTAssertTrue(u.stale)

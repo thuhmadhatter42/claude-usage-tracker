@@ -16,7 +16,8 @@ struct ValueRow: Identifiable, Equatable {
 
 enum SplitModel {
     static func rows(feed: Feed, settings: AppSettings) -> [SplitRow] {
-        TodayModel.accounts(feed: feed, settings: settings).flatMap { a in
+        guard settings.isItemShown(.split) else { return [] }
+        return TodayModel.accounts(feed: feed, settings: settings).flatMap { a in
             MeterRowModel.ordered(a.meters).compactMap { m -> SplitRow? in
                 guard let split = m.split else { return nil }
                 return SplitRow(id: "\(a.key)|\(m.id)", title: "\(a.label) · \(m.name)",
@@ -53,8 +54,6 @@ enum DetailModel {
         return feed.models.prefix(4).map { ValueRow(id: $0.id, name: $0.name, text: "\(Fmt.tokens($0.tokens)) · \(Fmt.usd($0.usd))") }
     }
 
-    /// The fold shows while any of its parts has something to show: the plan split (no toggle), the open
-    /// windows, the busiest models.
     static func isShown(feed: Feed, settings: AppSettings, time: DisplayTime) -> Bool {
         !SplitModel.rows(feed: feed, settings: settings).isEmpty
             || !windows(feed: feed, settings: settings, time: time).isEmpty

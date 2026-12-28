@@ -96,7 +96,8 @@ struct AppSettings: Codable, Equatable {
     var hiddenAccounts: [String] = []
     var hiddenPeople: [String] = []
     var hiddenSections: [Section] = []
-    /// Open folds only; its own set, not mixed into the visibility toggles and not stored inverted (R-82).
+    var hiddenItems: [String] = []
+    var hiddenMeters: [String] = []
     var openFolds: [FoldId] = []
     var theme: String = "system"
     var menuBarMode: MenuBarMode = .meter("session")
@@ -123,7 +124,7 @@ struct AppSettings: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case hiddenAccounts, hiddenPeople, hiddenSections, openFolds, theme, menuBarMode, labels, menuBarLabels
+        case hiddenAccounts, hiddenPeople, hiddenSections, hiddenItems, hiddenMeters, openFolds, theme, menuBarMode, labels, menuBarLabels
         case menuBarTags, colourByWorstMeter, warnRunsOut, notificationLatch, pythonPath, accent
         case _readEveryS = "readEveryS"
     }
@@ -135,6 +136,8 @@ struct AppSettings: Codable, Equatable {
         hiddenAccounts = try get(.hiddenAccounts, [])
         hiddenPeople = try get(.hiddenPeople, [])
         hiddenSections = try get(.hiddenSections, [])
+        hiddenItems = try get(.hiddenItems, [])
+        hiddenMeters = try get(.hiddenMeters, [])
         openFolds = try get(.openFolds, [])
         theme = try get(.theme, "system")
         menuBarMode = try get(.menuBarMode, .meter("session"))
@@ -158,7 +161,20 @@ struct AppSettings: Codable, Equatable {
     func isAccountShown(_ key: String) -> Bool { !hiddenAccounts.contains(key) }
     func isPersonShown(_ installId: String) -> Bool { !hiddenPeople.contains(installId) }
     func isSectionShown(_ s: Section) -> Bool { !hiddenSections.contains(s) }
+    func isItemShown(_ i: PanelItem) -> Bool { !hiddenItems.contains(i.rawValue) }
+    func isMeterShown(_ id: String) -> Bool { !hiddenMeters.contains(id) }
     func isFoldOpen(_ id: FoldId) -> Bool { openFolds.contains(id) }
+
+    mutating func setAccount(_ key: String, shown: Bool) { Self.hide(key, in: &hiddenAccounts, !shown) }
+    mutating func setPerson(_ installId: String, shown: Bool) { Self.hide(installId, in: &hiddenPeople, !shown) }
+    mutating func setSection(_ s: Section, shown: Bool) { Self.hide(s, in: &hiddenSections, !shown) }
+    mutating func setItem(_ i: PanelItem, shown: Bool) { Self.hide(i.rawValue, in: &hiddenItems, !shown) }
+    mutating func setMeter(_ id: String, shown: Bool) { Self.hide(id, in: &hiddenMeters, !shown) }
+
+    private static func hide<T: Equatable>(_ x: T, in list: inout [T], _ hidden: Bool) {
+        list.removeAll { $0 == x }
+        if hidden { list.append(x) }
+    }
 
     mutating func setFold(_ id: FoldId, open: Bool) {
         if open { if !openFolds.contains(id) { openFolds.append(id) } } else { openFolds.removeAll { $0 == id } }

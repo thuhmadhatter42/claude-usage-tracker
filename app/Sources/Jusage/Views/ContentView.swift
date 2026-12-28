@@ -8,17 +8,21 @@ enum HeaderTrailing: Equatable {
 struct HeaderModel: Equatable {
     let tabs: Bool
     let trailing: HeaderTrailing
-    /// The failed run's reason, shown on hover of the warning mark.
     let warning: String?
+    let refresh: Bool
     let dashboard: Bool
+    let menu: Bool
 
     @MainActor
-    static func make(model: AppModel, time: DisplayTime) -> HeaderModel {
+    static func make(model: AppModel, settings: AppSettings, time: DisplayTime) -> HeaderModel {
         let trailing: HeaderTrailing
-        if let at = model.lastSuccessAt { trailing = .time(time.clock(at)) }
+        if settings.isItemShown(.updatedTime), let at = model.lastSuccessAt { trailing = .time(time.clock(at)) }
         else { trailing = .none }
-        return HeaderModel(tabs: !(model.feed?.months.isEmpty ?? true), trailing: trailing, warning: model.runError,
-                           dashboard: model.feed?.dashboard != nil)
+        return HeaderModel(tabs: settings.isItemShown(.monthTab) && !(model.feed?.months.isEmpty ?? true),
+                           trailing: trailing, warning: model.runError,
+                           refresh: settings.isItemShown(.refreshButton),
+                           dashboard: settings.isItemShown(.dashboardButton) && model.feed?.dashboard != nil,
+                           menu: settings.isItemShown(.menuButton))
     }
 }
 
@@ -70,14 +74,14 @@ struct ContentView: View {
     var body: some View {
         let time = DisplayTime(now: model.clock)
         let palette = Palette(settings: settings.settings)
-        let header = HeaderModel.make(model: model, time: time)
+        let header = HeaderModel.make(model: model, settings: settings.settings, time: time)
         VStack(alignment: .leading, spacing: Layout.blockGap) {
             headerRow(header, palette: palette)
             switch TabNav.shown(model.tab, hasMonths: header.tabs) {
             case .today:
                 today(time: time, palette: palette)
             case .month:
-                if let feed = model.feed { MonthView(feed: feed, index: $model.monthIndex, palette: palette) }
+                if let feed = model.feed { MonthView(feed: feed, index: $model.monthIndex, settings: settings.settings, palette: palette) }
             case .settings:
                 SettingsView(feed: model.feed, store: settings, engine: engine, login: login, palette: palette)
             }
@@ -123,34 +127,56 @@ struct ContentView: View {
                 Text(TitleModel.warning).font(Layout.small).foregroundColor(palette.state(.amber)).help(w)
             }
             Group {
-                services.glow(AnyView(
-                    Button(action: services.refresh) { Image(systemName: "arrow.clockwise") }
-                        .keyboardShortcut(services.shortcut(QuickKeyID.refresh))
-                        .help("Refresh")
-                ), model.running)
-                if h.dashboard, let path = model.feed?.dashboard {
-                    Button { services.openDashboard(path) } label: { Image(systemName: "chart.bar") }
-                        .keyboardShortcut(services.shortcut(QuickKeyID.dashboard))
-                        .help("Dashboard")
-                }
+                if h.refresh { services.glow(AnyView(refreshButton), model.running) }
+                if h.dashboard { dashboardButton }
                 Button { nav.toggleSettings(&model.tab) } label: {
                     Image(systemName: model.tab == .settings ? "gearshape.fill" : "gearshape")
                 }
                 .keyboardShortcut(services.shortcut(QuickKeyID.settings))
                 .help("Settings")
-                Menu {
-                    ForEach(services.houseMenu) { item in
-                        if item.dividerBefore { Divider() }
-                        Button(item.title, action: item.action)
-                    }
-                } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
+                if h.menu { moreMenu }
             }
             .buttonStyle(.plain)
             .foregroundColor(palette.muted)
         }
+        .background(keysOfHiddenButtons(h))
+    }
+
+    private var refreshButton: some View {
+        Button(action: services.refresh) { Image(systemName: "arrow.clockwise") }
+            .keyboardShortcut(services.shortcut(QuickKeyID.refresh))
+            .help("Refresh")
+    }
+
+    @ViewBuilder private var dashboardButton: some View {
+        if let path = model.feed?.dashboard {
+            Button { services.openDashboard(path) } label: { Image(systemName: "chart.bar") }
+                .keyboardShortcut(services.shortcut(QuickKeyID.dashboard))
+                .help("Dashboard")
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            ForEach(services.houseMenu) { item in
+                if item.dividerBefore { Divider() }
+                Button(item.title, action: item.action)
+            }
+        } label: { Image(systemName: "ellipsis") }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func keysOfHiddenButtons(_ h: HeaderModel) -> some View {
+        ZStack {
+            if !h.refresh { refreshButton }
+            if !h.dashboard { dashboardButton }
+        }
+        .buttonStyle(.plain)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func tabButton(_ title: String, _ t: Tab, palette: Palette) -> some View {

@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// S18: one account (R-5, R-67..R-70, R-76, R-88). Header: the email's local part on the left (full email on
-/// hover), the weekly reset on the right, always. Then the meters, the "not reported yet" lines, the session
-/// share line. A stale or errored account keeps its numbers, greyed by each meter's own freshness.
 struct ShareLineModel: Equatable {
     let text: String
     let hover: String
@@ -11,14 +8,16 @@ struct ShareLineModel: Equatable {
 
 struct AccountBlockModel: Identifiable, Equatable {
     let id: String
-    let name: String
-    let resetText: String
-    /// Short words for `flags`, shown before the reset (R-5).
+    let name: String?
+    let resetText: String?
     let flagWords: [String]
     let headerHover: String
     let missingLines: [String]
     let meters: [MeterRowModel]
     let share: ShareLineModel?
+
+    var hasHeader: Bool { name != nil || resetText != nil || !flagWords.isEmpty }
+    var isEmpty: Bool { !hasHeader && missingLines.isEmpty && meters.isEmpty && share == nil }
 
     static let flagText: [String: (word: String, hover: String)] = [
         "using_credits": ("credits", "Using credits"),
@@ -39,16 +38,19 @@ struct AccountBlockModel: Identifiable, Equatable {
             + (a.silentPeople ?? []).map { "\($0.user): no report since \(Fmt.monthDay($0.since))" }
 
         return AccountBlockModel(
-            id: a.key, name: a.label,
-            resetText: "Resets \(a.weeklyReset.map(time.clock) ?? "—")",
-            flagWords: flags.map(\.word), headerHover: hover.joined(separator: "\n"), missingLines: missing,
-            meters: MeterRowModel.ordered(a.meters).map {
+            id: a.key,
+            name: settings.isItemShown(.accountName) ? a.label : nil,
+            resetText: settings.isItemShown(.accountReset) ? "Resets \(a.weeklyReset.map(time.clock) ?? "—")" : nil,
+            flagWords: settings.isItemShown(.accountNotices) ? flags.map(\.word) : [],
+            headerHover: hover.joined(separator: "\n"),
+            missingLines: settings.isItemShown(.notReporting) ? missing : [],
+            meters: MeterRowModel.ordered(a.meters).filter { settings.isMeterShown($0.id) }.map {
                 MeterRowModel.make(meter: $0, account: a, feed: feed, settings: settings, time: time, own: own)
-            },
-            share: a.sessionShare.map { share($0, staleAfter: feed.rules.staleAfterS, time: time) })
+            }.filter { !$0.isEmpty },
+            share: settings.isItemShown(.sessionShare)
+                ? a.sessionShare.map { share($0, staleAfter: feed.rules.staleAfterS, time: time) } : nil)
     }
 
-    /// "This session: 4% of the week · last: 11%"; hover: the 7-session median and the list (R-88, R-89).
     static func share(_ s: Feed.SessionShare, staleAfter: TimeInterval, time: DisplayTime) -> ShareLineModel {
         func pct(_ v: Double?) -> String { v.map { "\(Int($0.rounded()))%" } ?? "—" }
         let now = s.current.map { "\(pct($0)) of the week" } ?? "—"
@@ -67,16 +69,22 @@ struct AccountBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.lineGap) {
-            HStack(spacing: 6) {
-                Text(model.name).font(Layout.body.weight(.semibold)).foregroundColor(palette.ink)
-                    .lineLimit(1).truncationMode(.middle)
-                    .help(model.headerHover)
-                Spacer(minLength: 6)
-                ForEach(model.flagWords, id: \.self) { w in
-                    Text(w).font(Layout.small).foregroundColor(palette.state(.amber)).help(model.headerHover)
+            if model.hasHeader {
+                HStack(spacing: 6) {
+                    if let name = model.name {
+                        Text(name).font(Layout.body.weight(.semibold)).foregroundColor(palette.ink)
+                            .lineLimit(1).truncationMode(.middle)
+                            .help(model.headerHover)
+                    }
+                    Spacer(minLength: 6)
+                    ForEach(model.flagWords, id: \.self) { w in
+                        Text(w).font(Layout.small).foregroundColor(palette.state(.amber)).help(model.headerHover)
+                    }
+                    if let resetText = model.resetText {
+                        Text(resetText).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
+                            .lineLimit(1).fixedSize()
+                    }
                 }
-                Text(model.resetText).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
-                    .lineLimit(1).fixedSize()
             }
             ForEach(model.meters) { MeterRow(model: $0, palette: palette) }
             ForEach(model.missingLines, id: \.self) { line in

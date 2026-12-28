@@ -1,35 +1,31 @@
 import SwiftUI
 
-/// S19: one meter line (R-71..R-75). The model holds every number and sentence; the view only draws it.
 enum FillTone: Equatable {
     case state(PaceState)
-    /// Stale, reset passed, or no pace colour from the engine (RULINGS 3, 9): fills grey, shadow hidden.
     case grey
 }
 
 struct MeterRowModel: Equatable, Identifiable {
     let id: String
-    /// The meter's name in Anthropic's words, only when Labels is on (R-72).
     let label: String?
-    /// Fractions of the bar, 0...1.
+    let showsBar: Bool
     let used: Double
-    /// The dark fill to the forecast landing; nil = not drawn.
     let shadow: Double?
-    /// The white line at time gone; nil once the reset has passed (R-42).
     let line: Double?
     let tone: FillTone
-    let pctText: String
-    let countdown: String
-    /// "Runs out Sat 09:06", amber, own meters only (R-73).
+    let pctText: String?
+    let countdown: String?
     let runsOut: String?
     let agent: String?
     let agentGrey: Bool
     let hover: String
     let voiceOver: String
-    /// A red % glows (house kit glow, R-160).
     let glows: Bool
 
-    /// Session first, then Weekly, then the per-model weeklies in the feed's order (R-71).
+    var isEmpty: Bool {
+        !showsBar && pctText == nil && countdown == nil && label == nil && runsOut == nil && agent == nil
+    }
+
     static func ordered(_ meters: [Feed.Meter]) -> [Feed.Meter] {
         func rank(_ m: Feed.Meter) -> Int { m.id == "session" ? 0 : m.id == "weekly" ? 1 : 2 }
         return meters.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
@@ -53,8 +49,8 @@ struct MeterRowModel: Equatable, Identifiable {
 
         let used = min(max(m.pct / 100, 0), 1)
         var shadow: Double? = nil
-        if coloured, m.pace.forecast, let landing = m.pace.landing, landing > m.pct { shadow = min(landing, 100) / 100 }
-        let line: Double? = resetPassed ? nil : min(max(m.pace.e, 0), 1)
+        if coloured, settings.isItemShown(.forecast), m.pace.forecast, let landing = m.pace.landing, landing > m.pct { shadow = min(landing, 100) / 100 }
+        let line: Double? = resetPassed || !settings.isItemShown(.paceLine) ? nil : min(max(m.pace.e, 0), 1)
 
         var runsOut: String? = nil
         if own, coloured, settings.warnRunsOut, let r = m.pace.runsOut, m.resetsAt.map({ r < $0 }) ?? true { runsOut = "Runs out \(time.clock(r))" }
@@ -91,8 +87,10 @@ struct MeterRowModel: Equatable, Identifiable {
         }.joined()
         let voiceOver = "\(m.name), \(TitleModel.whole(m.pct)) percent used, \(stateWord)\(resetWord)\(agentWords)."
 
-        return MeterRowModel(id: m.id, label: settings.labels ? m.name : nil, used: used, shadow: shadow, line: line,
-                             tone: tone, pctText: pct, countdown: Fmt.resetText(meter: m, now: time.now),
+        return MeterRowModel(id: m.id, label: settings.labels ? m.name : nil,
+                             showsBar: settings.isItemShown(.bar), used: used, shadow: shadow, line: line,
+                             tone: tone, pctText: settings.isItemShown(.percent) ? pct : nil,
+                             countdown: settings.isItemShown(.countdown) ? Fmt.resetText(meter: m, now: time.now) : nil,
                              runsOut: runsOut, agent: shown.isEmpty ? nil : shown.map(\.text).joined(separator: " \u{00B7} "),
                              agentGrey: fresh.isStale || !agentOld.isEmpty, hover: hover.joined(separator: "\n"),
                              voiceOver: voiceOver, glows: tone == .state(.red))
@@ -112,14 +110,18 @@ struct MeterRow: View {
                         .lineLimit(1).truncationMode(.tail)
                         .frame(width: Layout.labelColumn, alignment: .leading)
                 }
-                PaceBar(model: model, palette: palette)
-                services.glow(AnyView(
-                    Text(model.pctText).font(Layout.pct).foregroundColor(palette.fill(model.tone))
-                ), model.glows)
-                .frame(width: Layout.pctColumn, alignment: .trailing)
-                Text(model.countdown).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: Layout.countdownColumn, alignment: .trailing)
+                if model.showsBar { PaceBar(model: model, palette: palette) } else { Spacer(minLength: 0) }
+                if let pctText = model.pctText {
+                    services.glow(AnyView(
+                        Text(pctText).font(Layout.pct).foregroundColor(palette.fill(model.tone))
+                    ), model.glows)
+                    .frame(width: Layout.pctColumn, alignment: .trailing)
+                }
+                if let countdown = model.countdown {
+                    Text(countdown).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(width: Layout.countdownColumn, alignment: .trailing)
+                }
             }
             if model.runsOut != nil || model.agent != nil {
                 HStack(spacing: 0) {

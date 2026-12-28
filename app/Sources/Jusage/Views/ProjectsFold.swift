@@ -4,6 +4,10 @@ import SwiftUI
 enum ProjectsModel {
     static let title = "Projects today"
 
+    static func isShown(feed: Feed, settings: AppSettings) -> Bool {
+        settings.isSectionShown(.projects) && !feed.projectsToday.isEmpty
+    }
+
     static func rows(feed: Feed) -> [ValueRow] {
         feed.projectsToday.prefix(5).map { ValueRow(id: $0.name, name: $0.name, text: "\(Int(($0.share * 100).rounded()))%") }
     }

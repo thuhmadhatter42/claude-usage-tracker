@@ -7,10 +7,8 @@ final class SettingsViewTests: XCTestCase {
 
     func testOrderMatchesSpec() {
         XCTAssertEqual(SettingsRow.allCases, [
-            .theme, .accent, .people, .accounts,
-            .showMeters, .showLabels, .showMenuBarLabels, .showWarnRunsOut, .showWindows,
-            .showToday, .showModels, .showProjects, .showPeople, .showAgents,
-            .statusLineBackup, .checkEvery, .menuBarShows, .colourByWorstMeter, .openAtLogin, .footer, .quit,
+            .checkEvery, .theme, .accent, .show, .people, .accounts,
+            .statusLineBackup, .menuBarShows, .showMenuBarLabels, .colourByWorstMeter, .openAtLogin, .footer, .quit,
         ])
         XCTAssertEqual(SettingsRow.footerText, "Settings live on this Mac only.")
     }

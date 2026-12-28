@@ -24,12 +24,12 @@ final class MonthViewTests: XCTestCase {
         model.monthIndex = MonthNav.older(MonthNav.older(model.monthIndex, count: 3), count: 3)
         XCTAssertEqual(model.monthIndex, 2)
         model.apply(.ok(try feed(months: 1)), now: Fixture.now)
-        XCTAssertEqual(MonthModel.make(feed: model.feed!, index: model.monthIndex)?.label, "November")
-        XCTAssertNil(MonthModel.make(feed: model.feed!, index: 4), "an index past the months is refused, never read")
+        XCTAssertEqual(MonthModel.make(feed: model.feed!, index: model.monthIndex, settings: AppSettings())?.label, "November")
+        XCTAssertNil(MonthModel.make(feed: model.feed!, index: 4, settings: AppSettings()), "an index past the months is refused, never read")
     }
 
     func testMonthContent() throws {
-        let m = MonthModel.make(feed: try Fixture.feed(), index: 0)!
+        let m = MonthModel.make(feed: try Fixture.feed(), index: 0, settings: AppSettings())!
         XCTAssertEqual(m.summary, "310.0M tokens · $1,480 API-rate · 9120 calls")
         XCTAssertEqual(m.types.map(\.name), ["Input", "Cache write", "Cache read", "Output"])
         XCTAssertEqual(m.types.map(\.colourKey), ["ink", "ink2", "mut", "ok"])
@@ -38,7 +38,7 @@ final class MonthViewTests: XCTestCase {
             var m = (j["months"] as! [[String: Any]])[0]
             m["tokens"] = 0; m["calls"] = 0; m["usd"] = 0.0
             j["months"] = [m]
-        }, index: 0)!
+        }, index: 0, settings: AppSettings())!
         XCTAssertTrue(empty.empty)
         XCTAssertEqual(MonthModel.nothing, "Nothing recorded this month.")
     }

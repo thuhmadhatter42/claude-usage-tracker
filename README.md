@@ -38,7 +38,8 @@ forecast in words.
   account on the Mac. The percentages and reset times are Claude's; only the forecast is jusage's
   estimate. If a reading can't be had the number stays at its last good value and greys, never
   invented.
-- Labels each account by its email, read from Claude Code's own `<config dir>/.claude.json`, and
+- Labels each account by its email, read from Claude Code's own `<config dir>/.claude.json`
+  (`~/.claude.json` counts only for `~/.claude`, and only when that folder's own file holds no login), and
   checks that identity before and after every read. A reading is thrown away if the account changed
   under it, or if its weekly reset matches another account's.
 - Reads each account no more often than every 60 seconds by default (15 s to 10 min,
@@ -158,9 +159,14 @@ projects, and everyone else who shares into the same folder. Refresh with ⌘R, 
 are stale, so everybody's page stays current. If that write fails (the synced folder is offline), the
 panel keeps its numbers and shows the reason on one line.
 
-Settings: theme, which people, accounts and sections to show, how often to read (15 s to 10 min),
-colouring the menu bar number by the account's worst meter (off by default), notifications, open at
+Settings: how often to read (15 s to 10 min), theme, a switch for every item in the panel, which people
+and accounts to show, colouring the menu bar number by the account's worst meter (off by default), notifications, open at
 login, and the status-line backup.
+
+The switches are one table, `app/Sources/Jusage/Core/PanelSwitches.swift`. Signal path:
+`PanelSwitches.groups (table) -> SettingsView (switch) -> AppSettings (hiddenItems, hiddenMeters, hiddenSections) ->
+the view models (leave the item out) -> the panel`. A new item in the panel is one `PanelItem` case, one line in the
+table and one `isItemShown` check in its view model; the tests fail when a switch is missing or changes nothing.
 
 ## The status-line backup (opt-in, off by default)
 
@@ -207,7 +213,7 @@ jusage agents remove ~/path/to/export.json
 
 The share is a share of API-rate spend, like the split above: the agents' dollars in the meter's period divided by all of the account's dollars in it (every Mac that reports, plus whatever the agents spent that the shared reports do not hold yet), times the meter's percentage. It is an estimate, so it always shows with `~`, and under 1 point it shows `<1%`. It greys when the file is 15 minutes old or more. A missing or unreadable file shows one banner and `jusage doctor` names the reason.
 
-It is never written into a shared report, its `.json` copy or the dashboard, and `jusage agents add` refuses a file inside the shared reports folder. Only a Mac where you ran `jusage agents add` shows it; Settings > Show has an "Agent usage" switch once a source exists.
+It is never written into a shared report, its `.json` copy or the dashboard, and `jusage agents add` refuses a file inside the shared reports folder. Only a Mac where you ran `jusage agents add` shows it; Settings > Show in the panel > Meters has an "Agent usage" switch once a source exists.
 
 ## Themes and what's on screen
 

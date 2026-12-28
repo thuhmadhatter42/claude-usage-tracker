@@ -20,26 +20,27 @@ struct MonthModel: Equatable {
     static let nothing = "Nothing recorded this month."
 
     let label: String
-    let summary: String
+    let summary: String?
     let types: [TypeShare]
     let models: [ValueRow]
     let projects: [ValueRow]
     let empty: Bool
 
     /// nil when `index` is not one of the feed's months: an out-of-range index is refused, never read.
-    static func make(feed: Feed, index: Int) -> MonthModel? {
+    static func make(feed: Feed, index: Int, settings: AppSettings) -> MonthModel? {
         guard feed.months.indices.contains(index) else { return nil }
         let m = feed.months[index]
         let t = m.types
         return MonthModel(
             label: m.label,
-            summary: "\(Fmt.tokens(m.tokens)) tokens · \(Fmt.usd(m.usd)) API-rate · \(m.calls) calls",
-            types: [TypeShare(name: "Input", tokens: t.input, colourKey: "ink"),
+            summary: settings.isItemShown(.monthTotals)
+                ? "\(Fmt.tokens(m.tokens)) tokens · \(Fmt.usd(m.usd)) API-rate · \(m.calls) calls" : nil,
+            types: !settings.isItemShown(.monthTypes) ? [] : [TypeShare(name: "Input", tokens: t.input, colourKey: "ink"),
                     TypeShare(name: "Cache write", tokens: t.cacheW, colourKey: "ink2"),
                     TypeShare(name: "Cache read", tokens: t.cacheRead, colourKey: "mut"),
                     TypeShare(name: "Output", tokens: t.output, colourKey: "ok")],
-            models: m.models.prefix(6).map { ValueRow(id: $0.id, name: $0.name, text: "\(Fmt.tokens($0.tokens)) · \(Fmt.usd($0.usd))") },
-            projects: m.projects.prefix(6).map { ValueRow(id: $0.name, name: $0.name, text: "\(Int(($0.share * 100).rounded()))%") },
+            models: !settings.isItemShown(.monthModels) ? [] : m.models.prefix(6).map { ValueRow(id: $0.id, name: $0.name, text: "\(Fmt.tokens($0.tokens)) · \(Fmt.usd($0.usd))") },
+            projects: !settings.isItemShown(.monthProjects) ? [] : m.projects.prefix(6).map { ValueRow(id: $0.name, name: $0.name, text: "\(Int(($0.share * 100).rounded()))%") },
             empty: m.tokens == 0 && m.calls == 0)
     }
 }
@@ -47,18 +48,20 @@ struct MonthModel: Equatable {
 struct MonthView: View {
     let feed: Feed
     @Binding var index: Int
+    let settings: AppSettings
     let palette: Palette
     @EnvironmentObject private var services: PanelServices
 
     var body: some View {
         let count = feed.months.count
+        let month = MonthModel.make(feed: feed, index: index, settings: settings)
         VStack(alignment: .leading, spacing: Layout.blockGap) {
             HStack {
                 Button { index = MonthNav.older(index, count: count) } label: { Image(systemName: "chevron.left") }
                     .keyboardShortcut(services.shortcut(QuickKeyID.previousMonth))
                     .disabled(index >= count - 1)
                 Spacer()
-                Text(MonthModel.make(feed: feed, index: index)?.label ?? "").font(Layout.body.weight(.semibold))
+                Text(month?.label ?? "").font(Layout.body.weight(.semibold))
                 Spacer()
                 Button { index = MonthNav.newer(index, count: count) } label: { Image(systemName: "chevron.right") }
                     .keyboardShortcut(services.shortcut(QuickKeyID.nextMonth))
@@ -67,15 +70,17 @@ struct MonthView: View {
             .buttonStyle(.plain)
             .foregroundColor(palette.ink)
 
-            if let m = MonthModel.make(feed: feed, index: index) {
+            if let m = month {
                 if m.empty {
                     Text(MonthModel.nothing).font(Layout.small).foregroundColor(palette.muted)
                 } else {
-                    Text(m.summary).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
-                        .help(SpendLineModel.apiRate)
-                    TypeBar(types: m.types, palette: palette)
+                    if let summary = m.summary {
+                        Text(summary).font(Layout.small.monospacedDigit()).foregroundColor(palette.muted)
+                            .help(SpendLineModel.apiRate)
+                    }
+                    if !m.types.isEmpty { TypeBar(types: m.types, palette: palette) }
                     ForEach(m.models) { FoldRow(title: $0.name, value: $0.text, palette: palette) }
-                    Divider()
+                    if !m.models.isEmpty, !m.projects.isEmpty { Divider() }
                     ForEach(m.projects) { FoldRow(title: $0.name, value: $0.text, palette: palette) }
                 }
             }

@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// S20: other people, one fold per person keyed by install id (R-79, R-121). My account toggles hide their
-/// copies of my accounts (matched by uuid). A report 15 minutes old greys with "Last report <time> from <host>".
 struct PersonFoldModel: Identifiable, Equatable {
     let id: String
     let foldId: FoldId
     let title: String
-    let trailing: String
+    let trailing: String?
     let stale: Bool
     let staleLine: String?
-    let spend: SpendLineModel
+    let spend: SpendLineModel?
     let accounts: [AccountBlockModel]
+
+    var hasContent: Bool { spend != nil || !accounts.isEmpty }
 }
 
 enum PeopleModel {
@@ -18,14 +18,19 @@ enum PeopleModel {
         let hiddenUUIDs = Set(feed.accounts.filter { !settings.isAccountShown($0.key) }.compactMap(\.uuid))
         return feed.people.filter { settings.isPersonShown($0.installId) }.map { p in
             let fresh = freshness(readAt: p.generated, error: nil, resetsAt: nil, now: time.now, staleAfter: feed.rules.staleAfterS)
-            let accounts = p.accounts.filter { !($0.uuid.map(hiddenUUIDs.contains) ?? false) }.sorted { $0.number < $1.number }
+            let accounts = settings.isItemShown(.personAccounts)
+                ? p.accounts.filter { !($0.uuid.map(hiddenUUIDs.contains) ?? false) }.sorted { $0.number < $1.number } : []
             return PersonFoldModel(
                 id: p.installId, foldId: FoldID.person(p.installId), title: p.user,
-                trailing: "\(Fmt.tokens(p.today.tokens ?? 0)) · \(Fmt.usd(p.today.usd ?? 0))",
+                trailing: settings.isItemShown(.personTotal)
+                    ? "\(Fmt.tokens(p.today.tokens ?? 0)) · \(Fmt.usd(p.today.usd ?? 0))" : nil,
                 stale: fresh.isStale,
-                staleLine: fresh.isStale ? "Last report \(time.clock(p.generated)) from \(p.host)" : nil,
-                spend: .make(today: p.today, week: p.week, asOf: p.generated, staleAfter: feed.rules.staleAfterS, time: time),
-                accounts: accounts.map { .make(account: $0, feed: feed, settings: settings, time: time, own: false) })
+                staleLine: fresh.isStale && settings.isItemShown(.personLastReport) ? "Last report \(time.clock(p.generated)) from \(p.host)" : nil,
+                spend: settings.isItemShown(.personSpend)
+                    ? SpendLineModel.make(today: p.today, week: p.week, asOf: p.generated, staleAfter: feed.rules.staleAfterS,
+                                          settings: settings, time: time) : nil,
+                accounts: accounts.map { AccountBlockModel.make(account: $0, feed: feed, settings: settings, time: time, own: false) }
+                    .filter { !$0.isEmpty })
         }
     }
 }
@@ -39,9 +44,9 @@ struct PeopleFolds: View {
     var body: some View {
         ForEach(folds) { p in
             Fold(id: p.foldId, title: p.title, trailing: p.trailing, stale: p.stale,
-                 open: settings.isFoldOpen(p.foldId), palette: palette, setFold: setFold) {
+                 open: settings.isFoldOpen(p.foldId), expands: p.hasContent, palette: palette, setFold: setFold) {
                 VStack(alignment: .leading, spacing: Layout.blockGap) {
-                    SpendLine(model: p.spend, palette: palette)
+                    if let spend = p.spend { SpendLine(model: spend, palette: palette) }
                     ForEach(p.accounts) { AccountBlock(model: $0, palette: palette) }
                 }
             }

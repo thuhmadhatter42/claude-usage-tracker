@@ -28,6 +28,7 @@ enum BannerText {
         var out: [Banner] = []
         if let runError { out.append(Banner(id: "run", text: runError, hover: runError)) }
         guard let feed else { return out }
+        guard settings.isItemShown(.warnings) else { return [] }
         for a in TodayModel.accounts(feed: feed, settings: settings) {
             guard let e = a.error else { continue }
             let label = a.label
