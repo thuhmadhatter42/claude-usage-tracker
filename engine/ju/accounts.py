@@ -10,7 +10,7 @@ import json
 import os
 from collections import namedtuple
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, List, Mapping, Optional, Tuple
 
 from ju import houselog
 from ju.config import Config, ConfigReadOnly
@@ -115,29 +115,25 @@ def ordered(keys, cfg: Config) -> List[str]:
     return sorted(keys, key=lambda k: number_for(cfg, k))
 
 
-def _read_oauth(path: Path) -> Optional[Identity]:
+def _read_login(path: Path) -> Tuple[Optional[Identity], bool]:
     try:
         o = json.loads(path.read_text(encoding="utf-8")).get("oauthAccount") or {}
         if o.get("emailAddress") and o.get("accountUuid"):
-            return Identity(o["emailAddress"], o["accountUuid"], path.stat().st_mtime)
+            return Identity(o["emailAddress"], o["accountUuid"], path.stat().st_mtime), True
+    except FileNotFoundError:
+        return None, True
     except (OSError, ValueError, AttributeError):
-        pass
-    return None
+        return None, False
+    return None, True
 
 
 def read_identity(key: str, cfg: Optional[Config] = None) -> Optional[Identity]:
-    """Who the folder is logged in as, from the `oauthAccount` block in the newest of
-    `<folder>/.claude.json` and (for `~/.claude` only) `~/.claude.json`. Reads no token.
-    When the file is unreadable mid-write the cached identity in `cfg` is returned (and logged);
-    on an editable config a fresh identity is cached."""
     home = Path(os.path.expanduser("~"))
-    paths = [Path(key) / ".claude.json"]
-    if key == folder_key(home / ".claude"):
-        paths.append(home / ".claude.json")
-    found = [i for i in (_read_oauth(p) for p in paths) if i is not None]
+    ident, readable = _read_login(Path(key) / ".claude.json")
+    if ident is None and readable and key == folder_key(home / ".claude"):
+        ident, _ = _read_login(home / ".claude.json")
     cache = cfg.identities if cfg is not None else {}
-    if found:
-        ident = max(found, key=lambda i: i.mtime)
+    if ident is not None:
         if cfg is not None and not cfg.frozen and cache.get(key) != {"email": ident.email, "uuid": ident.uuid}:
             identities = dict(cache)
             identities[key] = {"email": ident.email, "uuid": ident.uuid}

@@ -155,16 +155,35 @@ class AccountsTests(unittest.TestCase):
         self.assertEqual((ident.email, ident.uuid), ("a@b.co", "uu-1"))
         self.assertGreater(ident.mtime, 0)
 
-    def test_identity_newest_json_wins(self):
-        d = self.folder(".claude", claude_json={"oauthAccount": {"emailAddress": "old@x.co", "accountUuid": "old"}})
+    def stray_home_login(self, own):
+        d = self.folder(".claude", claude_json=own)
         top = self.home / ".claude.json"
-        top.write_text(json.dumps({"oauthAccount": {"emailAddress": "new@x.co", "accountUuid": "new"}}))
+        top.write_text(json.dumps({"oauthAccount": {"emailAddress": "stray@x.co", "accountUuid": "stray"}}))
         now = 2_000_000_000
         os.utime(d / ".claude.json", (now - 100, now - 100))
         os.utime(top, (now, now))
-        self.assertEqual(accounts.read_identity(accounts.folder_key(d)).uuid, "new")
-        os.utime(d / ".claude.json", (now + 50, now + 50))
-        self.assertEqual(accounts.read_identity(accounts.folder_key(d)).uuid, "old")
+        return accounts.folder_key(d)
+
+    def test_the_folders_own_login_beats_a_newer_home_file(self):
+        k = self.stray_home_login({"oauthAccount": {"emailAddress": "own@x.co", "accountUuid": "own"}})
+        self.assertEqual(accounts.read_identity(k).uuid, "own")
+
+    def test_home_file_counts_when_the_folders_own_has_no_login(self):
+        k = self.stray_home_login({"projects": {}})
+        self.assertEqual(accounts.read_identity(k).uuid, "stray")
+
+    def test_home_file_counts_when_the_folder_has_no_file(self):
+        k = self.stray_home_login({})
+        (Path(k) / ".claude.json").unlink()
+        self.assertEqual(accounts.read_identity(k).uuid, "stray")
+
+    def test_own_file_mid_write_uses_the_cache_never_the_home_file(self):
+        k = self.stray_home_login({"oauthAccount": {"emailAddress": "own@x.co", "accountUuid": "own"}})
+        with config.ConfigStore.edit(self.th.state) as c:
+            accounts.read_identity(k, c)
+        (Path(k) / ".claude.json").write_text('{"oauthAccount": {"emai')
+        self.assertEqual(accounts.read_identity(k, self.cfg()).uuid, "own")
+        self.assertIsNone(accounts.read_identity(k))
 
     def test_home_claude_json_only_counts_for_default_folder(self):
         (self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "h@x.co", "accountUuid": "h"}}))

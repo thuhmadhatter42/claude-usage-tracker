@@ -15,6 +15,7 @@ import os
 import pwd
 import subprocess
 import sys
+import time
 import textwrap
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -122,6 +123,20 @@ class EndToEnd(unittest.TestCase):
             if full.startswith("/Applications/jusage.app"):
                 bad.append(p)
         self.assertEqual(bad, [], "the engine reached a real Claude folder, Keychain or install")
+
+    def test_a_stray_home_login_never_merges_two_accounts(self):
+        self.account(".claude", "sam@example.com", "u-1")
+        self.account(".claude-newaccount", "pat@example.com", "u-2")
+        self.transcript(".claude", tokens=100)
+        self.transcript(".claude-newaccount", tokens=900)
+        stray = self.h.home / ".claude.json"
+        stray.write_text(json.dumps({"oauthAccount": {"emailAddress": "pat@example.com", "accountUuid": "u-2"}}))
+        later = time.time() + 60
+        os.utime(stray, (later, later))
+        r = self.engine("menu-json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = [(a["number"], a["email"], a["uuid"], len(a["folders"])) for a in json.loads(r.stdout)["accounts"]]
+        self.assertEqual(got, [(1, "sam@example.com", "u-1", 1), (2, "pat@example.com", "u-2", 1)])
 
     # ------------------------------------------------------------------ RULINGS 28/29
 
