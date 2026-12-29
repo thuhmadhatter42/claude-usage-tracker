@@ -11,6 +11,7 @@
 #   entitlements) -> codesign nested code and the app -> notarize + staple app -> DMG (Applications link) ->
 #   sign DMG -> notarize + staple DMG -> verify (codesign, spctl, stapler, slices, minimum macOS) -> smoke
 #   test the DMG as a quarantined download -> optional git tag <TAG_PREFIX>-<version> -> sha256 -> appcast
+#   -> copy into INSTALLERS_DIR, older one to the Trash (lib/shelve-installer.sh)
 #   (scripts/appcast.sh stages the DMG and the GitHub Releases feed under <out>/downloads; publishing is the
 #   separate `appcast.sh --publish`).
 # Everything is logged to <out>/release-<version>.log. On notarization failure the notarytool log is
@@ -28,6 +29,7 @@
 #   --plain-dmg         skip create-dmg (Finder layout); use plain hdiutil (no icon positions)
 #   --no-smoke          skip the quarantined-download smoke test
 #   --check-only        run ONLY the house-kit gate on --app-path and exit (no signing; for a retrofit)
+#   --no-appcast        a notarized installer that stays on this Mac: the Sparkle feed is not staged
 #   --tag               after success, create git tag <TAG_PREFIX>-<version> (refused if it exists)
 #   -h, --help
 #
@@ -46,7 +48,7 @@ TEAM_ID=""
 NOTARY_PROFILE="${NOTARY_PROFILE:-artemis-notary}"
 
 CONF="$HERE/release.conf"; APP_PATH=""; OUT_DIR=""; VERSION=""
-NOTARIZE=1; PLAIN_DMG=0; SMOKE=1; DO_TAG=0; CHECK_ONLY=0; DRY_RUN=0; SHOW_IDENTITY=0; SIGNING=1
+NOTARIZE=1; PLAIN_DMG=0; SMOKE=1; DO_TAG=0; CHECK_ONLY=0; APPCAST=1; DRY_RUN=0; SHOW_IDENTITY=0; SIGNING=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --conf) CONF="$2"; shift 2 ;;
@@ -59,8 +61,9 @@ while [ $# -gt 0 ]; do
     --plain-dmg) PLAIN_DMG=1; shift ;;
     --no-smoke) SMOKE=0; shift ;;
     --check-only) CHECK_ONLY=1; shift ;;
+    --no-appcast) APPCAST=0; shift ;;
     --tag) DO_TAG=1; shift ;;
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -69,7 +72,7 @@ done
 # Defaults; release.conf overrides them. See release.conf for what each one means.
 APP_NAME=""; BUNDLE_ID_PREFIX=""; TAG_PREFIX=""
 MIN_MACOS="12.0"; APP_ARCHS="arm64 x86_64"
-ENTITLEMENTS=""; DMG_BACKGROUND=""; DMG_EXTRAS=()
+ENTITLEMENTS=""; DMG_BACKGROUND=""; DMG_EXTRAS=(); INSTALLERS_DIR="${INSTALLERS_DIR:-}"
 REQUIRED_RESOURCES=(uninstall.sh uninstall.manifest)
 REQUIRED_PAGES=("Manual.pdf|Manual.html" "WhatsNew.html|WhatsNew.txt" "Licenses.html|Licenses.txt")
 SINGLE_ARCH_OK=()            # Mach-O file names allowed to be single-CPU (name:arch)
@@ -434,8 +437,14 @@ log "RELEASE OK: $DMG_OUT"
 log "sha256 $SHA"
 printf '%s  %s\n' "$SHA" "$DMG_NAME" > "$DMG_OUT.sha256"
 rm -rf "$BUILD"
-if [ "$NOTARIZE" -eq 1 ]; then
-  step "9. stage the Sparkle appcast (publishing is a separate step: scripts/appcast.sh --publish)"
+if [ "$NOTARIZE" -eq 1 ] && [ -n "$INSTALLERS_DIR" ]; then
+  step "9. installer into $INSTALLERS_DIR"
+  run "$HERE/lib/shelve-installer.sh" "$DMG_OUT" "$APP_NAME" "$INSTALLERS_DIR" || die "the installer was not copied into $INSTALLERS_DIR"
+fi
+if [ "$APPCAST" -eq 0 ]; then
+  log "no appcast (--no-appcast)"
+elif [ "$NOTARIZE" -eq 1 ]; then
+  step "10. stage the Sparkle appcast (publishing is a separate step: scripts/appcast.sh --publish)"
   run "$HERE/appcast.sh" "$DMG_OUT" || die "appcast.sh failed"
 else
   warn "no appcast: an unsigned or unnotarized DMG never goes in the feed"

@@ -16,6 +16,7 @@ from tests.install import harness as h
 
 BUILD_SH = h.ROOT / "app" / "build-app.sh"
 RELEASE_SH = h.ROOT / "scripts" / "release.sh"
+SHELVE_SH = h.ROOT / "scripts" / "lib" / "shelve-installer.sh"
 APPCAST_SH = h.ROOT / "scripts" / "appcast.sh"
 VERSION_SH = h.ROOT / "scripts" / "version.sh"
 
@@ -523,6 +524,66 @@ while [ $# -gt 0 ]; do case "$1" in --download-url-prefix) prefix="$2"; shift 2;
         self.assertIn("appcast.xml", out)
         self.assertIn("jusage-latest.dmg", out)
         self.assertNotIn("gh ", self.calls.read_text() if self.calls.exists() else "")
+
+
+class TestShelveInstaller(unittest.TestCase):
+    def setUp(self):
+        self.tmp = h.scratch()
+        self.stubs = self.tmp / "stubs"
+        self.stubs.mkdir()
+        (self.tmp / "home").mkdir()
+        self.trashed = self.tmp / "trashed"
+        h.stub_trash(self.stubs, self.trashed)
+        h.write_exe(self.stubs / "xcrun", f"#!/bin/bash\n[ ! -e '{self.tmp}/unstapled' ]\n")
+        self.shelf = self.tmp / "4LR Installers"
+        self.shelf.mkdir()
+        self.dmg = self.tmp / f"jusage-{h.VERSION}.dmg"
+        self.dmg.write_text("new")
+
+    def shelve(self, dmg=None):
+        env = h.clean_env(self.tmp / "home", self.stubs, extra={"JUSAGE_TRASH": str(self.stubs / "trash")})
+        return h.run(["bash", SHELVE_SH, dmg or self.dmg, "jusage", self.shelf], env=env, cwd=h.ROOT)
+
+    def names(self):
+        return sorted(p.name for p in self.shelf.iterdir())
+
+    def test_newest_in_older_to_the_trash_others_untouched(self):
+        for name in ("jusage-0.0.1.dmg", "JayList-0.0.4.dmg", "jusage-notes.txt"):
+            (self.shelf / name).write_text("old")
+        rc, out = self.shelve()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.names(), sorted(["JayList-0.0.4.dmg", "jusage-notes.txt", self.dmg.name]))
+        self.assertEqual((self.shelf / self.dmg.name).read_text(), "new")
+        self.assertEqual(len(list(self.trashed.glob("jusage-0.0.1.dmg*"))), 1)
+
+    def test_same_installer_twice_is_fine(self):
+        self.assertEqual(self.shelve()[0], 0)
+        rc, out = self.shelve()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.names(), [self.dmg.name])
+
+    def test_a_version_is_never_overwritten(self):
+        (self.shelf / self.dmg.name).write_text("other")
+        rc, out = self.shelve()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("never overwritten", out)
+        self.assertEqual((self.shelf / self.dmg.name).read_text(), "other")
+
+    def test_unnotarized_and_missing_folder_refused(self):
+        bad = self.tmp / f"jusage-{h.VERSION}-UNNOTARIZED.dmg"
+        bad.write_text("x")
+        self.assertNotEqual(self.shelve(bad)[0], 0)
+        (self.tmp / "unstapled").write_text("")
+        self.assertIn("not stapled", self.shelve()[1])
+        self.assertEqual(self.names(), [])
+        self.shelf.rmdir()
+        self.assertIn("no installers folder", self.shelve()[1])
+
+    def test_release_shelves_only_a_notarized_installer_before_the_feed(self):
+        text = RELEASE_SH.read_text()
+        gate = text.index('if [ "$NOTARIZE" -eq 1 ] && [ -n "$INSTALLERS_DIR" ]')
+        self.assertLess(gate, text.index("lib/shelve-installer.sh\" \"$DMG_OUT\""))
+        self.assertLess(gate, text.index('run "$HERE/appcast.sh"'))
 
 
 class TestVersionScript(unittest.TestCase):

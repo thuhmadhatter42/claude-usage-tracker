@@ -114,6 +114,8 @@ somewhere on your `PATH` to use it. A source copy upgrades with `jusage upgrade`
 inside your home folder, and a non-empty folder that is not a jusage install is refused.
 To build the app yourself: `app/build-app.sh dist`, then copy `dist/jusage.app` into `/Applications`.
 
+A release: `scripts/release.sh` (build, sign, notarize, package) → `scripts/lib/shelve-installer.sh` (newest installer into `INSTALLERS_DIR`, set in `scripts/release.conf`; the older one goes to the Trash) → `scripts/appcast.sh` (feed; `--publish` uploads).
+
 ### If an agent is installing this for you
 
 Hand your agent **[AGENT-SETUP.md](AGENT-SETUP.md)**. It tells the agent what to say to you first
