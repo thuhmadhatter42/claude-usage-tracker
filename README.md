@@ -67,8 +67,8 @@ Apple's Command Line Tools (Python 3.9+ ships with them); if they are missing Ap
 opens, you click Install, and the script continues by itself, giving up after 15 minutes if the
 dialog is cancelled. Re-running it upgrades in place; so does `jusage upgrade`.
 
-After that the app updates itself: it looks once a day and at each launch, downloads a signed release,
-and reopens on it when its panel is closed.
+After that the app looks for a new version once a day and at each launch, and asks. Nothing is installed
+until you click. `jusage upgrade` installs the latest signed release when you run it.
 
 **From 0.1.x**, run the same line. The installer quits the old app, puts the new one in its place, and
 points the old copy's `jusage` command at it, so Terminal windows that are already open use the new

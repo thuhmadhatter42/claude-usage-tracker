@@ -5,16 +5,12 @@ import SwiftUI
 
 final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     @Published private(set) var canCheck = false
-    var isBusy: () -> Bool = { false }
     private var controller: SPUStandardUpdaterController?
     private let launchCheck: Bool
-    private let retryAfter: TimeInterval
-    private var install: (() -> Void)?
     private var checkedAtLaunch = false
 
-    init(bundle: Bundle = .main, retryAfter: TimeInterval = 30) {
+    init(bundle: Bundle = .main) {
         launchCheck = AppUpdater.launchCheckAllowed(bundle: bundle)
-        self.retryAfter = retryAfter
         super.init()
         guard AppUpdater.isUpdatable(bundle: bundle) else {
             AppLog.shared.info("update", "no updater: not a bundled app with SUFeedURL")
@@ -61,33 +57,10 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         }
     }
 
-    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
-                 immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-        downloaded(version: item.displayVersionString, install: immediateInstallHandler)
-        return true
-    }
-
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         let e = error as NSError
         if e.domain == SUSparkleErrorDomain, e.code == Int(SUError.noUpdateError.rawValue) { return }
         AppLog.shared.warn("update", "update stopped: \(e.localizedDescription) (\(e.domain) \(e.code))")
-    }
-
-    func downloaded(version: String, install: @escaping () -> Void) {
-        AppLog.shared.info("update", "\(version) is downloaded and checked")
-        self.install = install
-        DispatchQueue.main.async { self.installWhenIdle() }
-    }
-
-    private func installWhenIdle() {
-        guard let install else { return }
-        if isBusy() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + retryAfter) { [weak self] in self?.installWhenIdle() }
-            return
-        }
-        self.install = nil
-        AppLog.shared.info("update", "installing the update and reopening")
-        install()
     }
 }
 

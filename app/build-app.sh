@@ -110,7 +110,6 @@ if [ "$DEV" -eq 1 ]; then
   plutil -replace CFBundleIdentifier -string "com.goatdguild.jusage.dev" "$APP/Contents/Info.plist"
   plutil -replace JusageStateDir -string "~/.claude-usage-dev" "$APP/Contents/Info.plist"
   plutil -replace SUEnableAutomaticChecks -bool NO "$APP/Contents/Info.plist"
-  plutil -replace SUAutomaticallyUpdate -bool NO "$APP/Contents/Info.plist"
   log "dev build: bundle id com.goatdguild.jusage.dev, state folder ~/.claude-usage-dev"
 fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null || die "the stamped Info.plist is not valid"

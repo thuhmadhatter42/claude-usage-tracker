@@ -1,28 +1,14 @@
+import Sparkle
 import XCTest
-@testable import Jusage   // CHANGE: the app's module name
+@testable import Jusage
 
 final class UpdaterTests: XCTestCase {
-    /// Under tests (not a bundled .app with a feed) there is no updater: nothing phones home, nothing crashes.
     func testNoUpdaterOutsideABundledAppWithAFeed() {
         XCTAssertFalse(AppUpdater.isUpdatable(bundle: Bundle(for: UpdaterTests.self)))
         let u = AppUpdater(bundle: Bundle(for: UpdaterTests.self))
         XCTAssertFalse(u.canCheck)
-        u.checkInBackgroundAtLaunch()        // a no-op, logged
-        u.checkForUpdates()                  // a no-op, logged
-    }
-
-    func testADownloadedUpdateInstallsOnceWhenNothingIsOpen() {
-        let u = AppUpdater(bundle: Bundle(for: UpdaterTests.self), retryAfter: 0.05)
-        var busy = true, installs = 0
-        u.isBusy = { busy }
-        let installed = expectation(description: "installed")
-        u.downloaded(version: "9.9.9") { installs += 1; installed.fulfill() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(installs, 0)
-        busy = false
-        wait(for: [installed], timeout: 5)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(installs, 1)
+        u.checkInBackgroundAtLaunch()
+        u.checkForUpdates()
     }
 
     private func bundle(id: String, automatic: Bool?) throws -> Bundle {
@@ -35,7 +21,6 @@ final class UpdaterTests: XCTestCase {
         return try XCTUnwrap(Bundle(url: dir))
     }
 
-    /// Review 14: a dev build must never offer to replace itself with the release.
     func testDevBuildsSkipTheLaunchCheck() throws {
         XCTAssertFalse(AppUpdater.launchCheckAllowed(bundle: try bundle(id: "com.example.jusage.dev", automatic: true)))
         XCTAssertFalse(AppUpdater.launchCheckAllowed(bundle: try bundle(id: "com.example.jusage", automatic: false)),
@@ -44,8 +29,37 @@ final class UpdaterTests: XCTestCase {
         XCTAssertTrue(AppUpdater.launchCheckAllowed(bundle: try bundle(id: "com.example.jusage", automatic: nil)))
     }
 
-    /// The shipped app must carry the four Sparkle keys. Runs against the built app when APP_INFO_PLIST points at it
-    /// (the release script sets it); skipped in a plain unit-test run.
+    private func shippedSettings(savedSilentInstall: Bool?) throws -> SPUUpdaterSettings {
+        let template = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/Info.plist.in")
+        var plist = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: Data(contentsOf: template), format: nil) as? [String: Any])
+        let name = "upd-\(UUID().uuidString)"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).app")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let domain = TestDefaults.folder.appendingPathComponent(name).path
+        plist["CFBundleIdentifier"] = "com.example.jusage.\(name)"
+        plist["SUDefaultsDomain"] = domain
+        let saved = try XCTUnwrap(TestDefaults.make(name))
+        if let savedSilentInstall { saved.set(savedSilentInstall, forKey: "SUAutomaticallyUpdate") }
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: dir.appendingPathComponent("Contents/Info.plist"))
+        return SPUUpdaterSettings(hostBundle: try XCTUnwrap(Bundle(url: dir)))
+    }
+
+    func testAFreshCopyAsksBeforeInstalling() throws {
+        let settings = try shippedSettings(savedSilentInstall: nil)
+        XCTAssertTrue(settings.automaticallyChecksForUpdates)
+        XCTAssertFalse(settings.automaticallyDownloadsUpdates)
+    }
+
+    func testAnOlderCopyWithSilentInstallSavedAsksToo() throws {
+        let settings = try shippedSettings(savedSilentInstall: true)
+        XCTAssertFalse(settings.automaticallyDownloadsUpdates)
+        XCTAssertFalse(settings.allowsAutomaticUpdates, "the update window offers no silent-install box")
+    }
+
     func testTheBuiltAppCarriesTheSparkleKeys() throws {
         guard let path = ProcessInfo.processInfo.environment["APP_INFO_PLIST"], !path.isEmpty else {
             throw XCTSkip("set APP_INFO_PLIST=<App>.app/Contents/Info.plist to check the built app")
@@ -56,7 +70,7 @@ final class UpdaterTests: XCTestCase {
         let key = try XCTUnwrap(plist["SUPublicEDKey"] as? String, "SUPublicEDKey missing")
         XCTAssertEqual(Data(base64Encoded: key)?.count, 32, "an Ed25519 public key is 32 bytes")
         XCTAssertEqual(plist["SUEnableAutomaticChecks"] as? Bool, true)
-        XCTAssertEqual(plist["SUAutomaticallyUpdate"] as? Bool, true)
+        XCTAssertEqual(plist["SUAllowsAutomaticUpdates"] as? Bool, false)
         XCTAssertEqual(plist["SUScheduledCheckInterval"] as? Int, 86400)
     }
 }

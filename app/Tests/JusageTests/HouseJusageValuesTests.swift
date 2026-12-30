@@ -64,6 +64,8 @@ final class HouseJusageValuesTests: XCTestCase {
         XCTAssertEqual(p["LSMinimumSystemVersion"] as? String, "13.0")
         XCTAssertEqual(p["SUFeedURL"] as? String, "https://github.com/thuhmadhatter42/claude-usage-tracker/releases/latest/download/appcast.xml")
         XCTAssertEqual(p["SUEnableAutomaticChecks"] as? Bool, true)
+        XCTAssertEqual(p["SUAllowsAutomaticUpdates"] as? Bool, false)
+        XCTAssertNil(p["SUAutomaticallyUpdate"])
         XCTAssertEqual(p["SUScheduledCheckInterval"] as? Int, 86400)
         XCTAssertNotNil(p["SUPublicEDKey"] as? String)
         XCTAssertNotNil(p["CFBundleShortVersionString"], "version.sh plist stamps it")

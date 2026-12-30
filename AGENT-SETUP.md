@@ -85,7 +85,7 @@ and rewrites the shared report while it runs.
 
 ## Later
 
-- The app updates itself; `jusage upgrade` installs the latest signed release now (a source copy runs `git pull`).
+- The app looks for new versions and asks before installing; `jusage upgrade` installs the latest signed release now (a source copy runs `git pull`).
 - `jusage share --reports <folder>` to start sharing later; `jusage set-user <name>` to rename.
 - `jusage statusline on` turns on the status-line backup, only if I ask; `jusage statusline off`
   restores my original status line exactly.
